@@ -50,6 +50,16 @@ const ALLOWED_WITHOUT_GUARD = new Map<string, string>([
     'Membaca daftar kategori untuk halaman admin. Data tidak sensitif; ' +
       'proteksi akses sudah ditangani oleh layout admin.',
   ],
+  [
+    'getStorePricingPolicy',
+    'Membaca konfigurasi kebijakan AVG toko (settings id=pricing_policy). Hanya baca non-sensitif; ' +
+      'perubahan kebijakan tetap dijaga oleh requireAdmin() di saveStorePricingPolicy.',
+  ],
+  [
+    'getCustomUnits',
+    'Membaca daftar satuan custom toko (settings id=custom_units). Hanya baca non-sensitif; ' +
+      'penambahan satuan tetap dijaga oleh requireStaff()/requireAdmin().',
+  ],
 ]);
 
 /** Action yang sudah memeriksa lewat argumen token, bukan cookie. */

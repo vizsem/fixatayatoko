@@ -256,9 +256,9 @@ describe('MarketplaceOrdersPage', () => {
     render(<MarketplaceOrdersPage />);
 
     await waitFor(() => {
-      expect(screen.getByText('Marketplace Input')).toBeInTheDocument();
+      expect(screen.getByText('Input Pesanan Marketplace')).toBeInTheDocument();
       expect(
-        screen.getByText('Manual Marketplace Entry'),
+        screen.getByText('Catat pesanan manual Shopee atau TikTok dan potong stok gudang otomatis.'),
       ).toBeInTheDocument();
     });
   });
@@ -268,7 +268,7 @@ describe('MarketplaceOrdersPage', () => {
 
     // Tunggu halaman load
     await waitFor(() => {
-      expect(screen.getByText('Marketplace Input')).toBeInTheDocument();
+      expect(screen.getByText('Input Pesanan Marketplace')).toBeInTheDocument();
     }, { timeout: 5000 });
 
     // Trigger search untuk memunculkan produk

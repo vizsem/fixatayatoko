@@ -37,14 +37,16 @@ describe('CartTable unit display', () => {
       />,
     );
 
-    const unitSelector = screen.getByRole('combobox');
+    const [unitSelector] = screen.getAllByRole('combobox');
     expect(within(unitSelector).getAllByRole('option').map((option) => option.textContent)).toEqual([
       'PCS',
       'RTG',
       'CTN',
     ]);
-    expect(screen.getByText('1 RTG = 10 PCS')).toBeInTheDocument();
-    expect(screen.getByText((_, element) => element?.textContent === 'Stok: 12 RTG (120 PCS)')).toBeInTheDocument();
-    expect(screen.getByText('20')).toBeInTheDocument();
+    expect(screen.getAllByText('1 RTG = 10 PCS')[0]).toBeInTheDocument();
+    expect(
+      screen.getAllByText((_, element) => element?.textContent === 'Stok: 12 RTG (120 PCS)')[0]
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('20')[0]).toBeInTheDocument();
   });
 });

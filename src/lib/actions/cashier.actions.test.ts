@@ -53,6 +53,10 @@ vi.mock('@/lib/supabase', () => {
       filters[col] = val;
       return builder;
     };
+    builder.gte = () => builder;
+    builder.lte = () => builder;
+    builder.gt = () => builder;
+    builder.lt = () => builder;
     builder.limit = () => builder;
     builder.order = () => builder;
     builder.insert = (payload: any) => {
@@ -77,6 +81,7 @@ vi.mock('@/lib/supabase', () => {
     builder.then = (resolve: any) => {
       if (mode !== 'select') return Promise.resolve({ data: null, error: null }).then(resolve);
       if (table === 'products' && pakaiIn) return Promise.resolve({ data: state.produk, error: null }).then(resolve);
+      if (table === 'orders') return Promise.resolve({ count: 0, data: [], error: null }).then(resolve);
       return Promise.resolve({ data: null, error: null }).then(resolve);
     };
     return builder;
