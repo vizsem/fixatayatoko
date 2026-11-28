@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Camera, X, RefreshCw, AlertTriangle, SwitchCamera, Check, Keyboard, Volume2 } from 'lucide-react';
+import { Camera, X, RefreshCw, AlertTriangle, SwitchCamera, Check, Keyboard, Volume2, Flashlight, ZoomIn } from 'lucide-react';
 import { playScanBeep } from '@/lib/sound';
 
 interface CameraBarcodeScannerModalProps {
@@ -30,6 +30,11 @@ export default function CameraBarcodeScannerModal({
   const [manualCode, setManualCode] = useState('');
   const [showManualInput, setShowManualInput] = useState(false);
   const [scannedSuccess, setScannedSuccess] = useState<string | null>(null);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [zoomSupported, setZoomSupported] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const [zoomRange, setZoomRange] = useState<{ min: number; max: number }>({ min: 1, max: 2 });
 
   const scannerRef = useRef<any>(null);
   const scannerContainerId = 'interactive-camera-barcode-reader';
@@ -60,6 +65,10 @@ export default function CameraBarcodeScannerModal({
     } finally {
       scannerRef.current = null;
       isStoppingRef.current = false;
+      setTorchOn(false);
+      setTorchSupported(false);
+      setZoomSupported(false);
+      setZoomLevel(1);
     }
   }, []);
 
@@ -201,6 +210,40 @@ export default function CameraBarcodeScannerModal({
         }
       );
 
+      // Deteksi dukungan Flash (Torch), Zoom & Autofocus pada kamera HP
+      try {
+        const caps = scanner.getRunningTrackCameraCapabilities?.();
+        const torchFeature = caps?.torchFeature?.();
+        let canTorch = Boolean(torchFeature?.isSupported?.());
+
+        if (!canTorch) {
+          const videoEl = document.querySelector(`#${scannerContainerId} video`) as HTMLVideoElement | null;
+          const track = (videoEl?.srcObject as MediaStream | null)?.getVideoTracks?.()?.[0];
+          const trackCaps = track?.getCapabilities?.() as any;
+          if (trackCaps?.torch) canTorch = true;
+        }
+        setTorchSupported(canTorch);
+        setTorchOn(false);
+
+        const zoomFeature = caps?.zoomFeature?.();
+        if (zoomFeature?.isSupported?.()) {
+          const minZ = Number(zoomFeature.min?.() ?? 1);
+          const maxZ = Number(zoomFeature.max?.() ?? 2);
+          setZoomSupported(maxZ > minZ);
+          setZoomRange({ min: minZ, max: maxZ });
+          setZoomLevel(minZ);
+        } else {
+          setZoomSupported(false);
+        }
+
+        // Aktifkan autofocus berkelanjutan jika didukung perangkat
+        await scanner.applyVideoConstraints({
+          advanced: [{ focusMode: 'continuous' }] as any,
+        });
+      } catch {
+        // Abaikan jika browser/perangkat tidak mendukung salah satu constraint
+      }
+
       setLoading(false);
     } catch (err: any) {
       console.error('Html5Qrcode start error:', err);
@@ -228,6 +271,51 @@ export default function CameraBarcodeScannerModal({
     const nextIndex = (currentCameraIndex + 1) % cameras.length;
     setCurrentCameraIndex(nextIndex);
     startScanner(nextIndex, false);
+  };
+
+  // Toggle Flash / Senter ON-OFF
+  const handleToggleTorch = async () => {
+    const scanner = scannerRef.current;
+    if (!scanner || !torchSupported) return;
+    const nextTorch = !torchOn;
+    try {
+      const caps = scanner.getRunningTrackCameraCapabilities?.();
+      const torchFeature = caps?.torchFeature?.();
+      if (torchFeature?.isSupported?.()) {
+        await torchFeature.apply(nextTorch);
+        setTorchOn(nextTorch);
+        return;
+      }
+      // Fallback via video track constraints
+      const videoEl = document.querySelector(`#${scannerContainerId} video`) as HTMLVideoElement | null;
+      const track = (videoEl?.srcObject as MediaStream | null)?.getVideoTracks?.()?.[0];
+      if (track) {
+        await track.applyConstraints({ advanced: [{ torch: nextTorch }] as any });
+        setTorchOn(nextTorch);
+      }
+    } catch (err) {
+      console.warn('Gagal mengubah status flash:', err);
+    }
+  };
+
+  // Cycle Zoom (1x -> 1.5x -> 2x)
+  const handleCycleZoom = async () => {
+    const scanner = scannerRef.current;
+    if (!scanner || !zoomSupported) return;
+    const presets = [1, 1.5, 2].filter((z) => z >= zoomRange.min && z <= zoomRange.max);
+    if (presets.length === 0) return;
+    const currentIdx = presets.findIndex((z) => Math.abs(z - zoomLevel) < 0.15);
+    const nextZoom = presets[(currentIdx + 1) % presets.length];
+    try {
+      const caps = scanner.getRunningTrackCameraCapabilities?.();
+      const zoomFeature = caps?.zoomFeature?.();
+      if (zoomFeature?.isSupported?.()) {
+        await zoomFeature.apply(nextZoom);
+        setZoomLevel(nextZoom);
+      }
+    } catch (err) {
+      console.warn('Gagal mengubah zoom kamera:', err);
+    }
   };
 
   // Manual submit
@@ -319,6 +407,36 @@ export default function CameraBarcodeScannerModal({
                 {/* Laser animation */}
                 <div className="absolute left-2 right-2 h-[2px] bg-red-500 shadow-[0_0_12px_#ef4444] animate-pulse" />
               </div>
+            </div>
+          )}
+
+          {/* Floating Controls: Flash ON/OFF & Zoom (Mobile-friendly) */}
+          {!loading && !error && !scannedSuccess && (torchSupported || zoomSupported) && (
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 bg-black/70 backdrop-blur-md px-2.5 py-1.5 rounded-full border border-white/15 shadow-lg">
+              {torchSupported && (
+                <button
+                  type="button"
+                  onClick={handleToggleTorch}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+                    torchOn
+                      ? 'bg-amber-400 text-neutral-950 shadow-sm'
+                      : 'bg-white/10 text-white hover:bg-white/20'
+                  }`}
+                >
+                  <Flashlight size={14} />
+                  <span>{torchOn ? 'Flash ON' : 'Flash OFF'}</span>
+                </button>
+              )}
+              {zoomSupported && (
+                <button
+                  type="button"
+                  onClick={handleCycleZoom}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold bg-white/10 text-white hover:bg-white/20 transition-all tabular-nums"
+                >
+                  <ZoomIn size={14} />
+                  <span>{zoomLevel}x</span>
+                </button>
+              )}
             </div>
           )}
 
