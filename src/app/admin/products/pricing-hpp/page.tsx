@@ -1413,22 +1413,22 @@ export default function PricingHPPPage() {
       <div className="max-w-7xl mx-auto space-y-6">
 
         {/* HEADER */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 bg-white p-5 md:p-6 rounded-3xl border border-slate-100 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 md:p-6 rounded-2xl border border-slate-200/80 shadow-xs">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 mb-1">
               <Link href="/admin/products" className="text-slate-400 hover:text-slate-800 transition-colors p-1.5 hover:bg-slate-100 rounded-xl shrink-0">
                 <ArrowLeft size={18} />
               </Link>
-              <span className="text-xs font-black uppercase tracking-widest text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full whitespace-nowrap">
-                Katalog & Keuangan
+              <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-full whitespace-nowrap">
+                Katalog &amp; Keuangan
               </span>
             </div>
-            <h1 className="text-xl md:text-3xl font-black text-slate-900 tracking-tight flex items-center gap-2 md:gap-3 leading-tight">
+            <h1 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2 leading-tight">
               <DollarSign className="text-emerald-600 shrink-0" size={22} />
-              <span>Struktur HPP, Harga & Margin</span>
+              <span>Struktur HPP, Harga &amp; Margin</span>
             </h1>
-            <p className="text-xs md:text-sm text-slate-400 font-bold mt-1 leading-relaxed">
-              Pantau HPP aktif vs AVG dari riwayat PO, harga jual, persentase keuntungan, dan riwayat fluktuasi harga.
+            <p className="text-xs md:text-sm text-slate-500 mt-1 leading-relaxed">
+              Pantau HPP aktif vs PO terakhir, harga ecer/grosir, persentase margin, dan riwayat perubahan harga.
             </p>
           </div>
 
@@ -1436,7 +1436,7 @@ export default function PricingHPPPage() {
             <button
               onClick={() => { fetchData(); fetchAvgHpp(); }}
               disabled={loading}
-              className="p-2.5 md:p-3 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-2xl border border-slate-200 text-xs font-black transition-all flex items-center gap-2"
+              className="px-3 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl border border-slate-200 text-xs font-bold transition-colors flex items-center gap-1.5"
               title="Refresh Data"
             >
               <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
@@ -1444,92 +1444,90 @@ export default function PricingHPPPage() {
             </button>
             <Link
               href="/admin/tax-calculator"
-              className="px-3 md:px-4 py-2.5 md:py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-[11px] md:text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 md:gap-2 shadow-sm shadow-indigo-200"
+              className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shadow-xs"
             >
               <Calculator size={15} />
-              <span className="hidden sm:inline">Kalkulator Pajak</span>
-              <span className="sm:hidden">Pajak</span>
+              <span>Pajak</span>
             </Link>
             <button
               onClick={handleExportExcel}
               disabled={filteredProducts.length === 0}
-              className="px-3 md:px-4 py-2.5 md:py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-[11px] md:text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 md:gap-2 shadow-sm shadow-emerald-200 disabled:opacity-50"
+              className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shadow-xs disabled:opacity-50"
             >
               <Download size={15} />
-              <span className="hidden sm:inline">Export Excel</span>
-              <span className="sm:hidden">Excel</span>
+              <span>Ekspor Excel</span>
             </button>
           </div>
         </div>
 
         {/* METRICS CARDS */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          <div className="bg-white p-4 md:p-5 rounded-3xl border border-slate-100 shadow-sm space-y-1.5 md:space-y-2">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1.5">
             <div className="flex items-center justify-between text-blue-600">
-              <span className="text-[10px] md:text-xs font-black uppercase tracking-wider text-slate-400 leading-tight">Produk Aktif</span>
-              <div className="p-1.5 md:p-2 bg-blue-50 rounded-xl shrink-0"><Package size={16} /></div>
+              <span className="text-[11px] font-semibold text-slate-500 leading-tight">Produk Aktif</span>
+              <div className="p-1.5 bg-blue-50 rounded-lg shrink-0"><Package size={15} /></div>
             </div>
-            <p className="text-2xl md:text-3xl font-black text-slate-900">{kpis.activeCount}</p>
-            <p className="text-[10px] md:text-xs font-bold text-slate-400">
-              <span className="text-amber-600 font-extrabold">{kpis.kviCount} KVI Sembako</span> · <span className="text-purple-600 font-extrabold">{kpis.wholesaleCount} Grosir</span>
+            <p className="text-xl md:text-2xl font-extrabold text-slate-900 tabular-nums">{kpis.activeCount}</p>
+            <p className="text-[11px] font-medium text-slate-400">
+              <span className="text-amber-600 font-semibold">{kpis.kviCount} KVI</span> · <span className="text-purple-600 font-semibold">{kpis.wholesaleCount} Grosir</span>
             </p>
           </div>
 
-          <div className="bg-white p-4 md:p-5 rounded-3xl border border-slate-100 shadow-sm space-y-1.5 md:space-y-2">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1.5">
             <div className="flex items-center justify-between text-indigo-600">
-              <span className="text-[10px] md:text-xs font-black uppercase tracking-wider text-slate-400 leading-tight">Status Pajak</span>
-              <div className="p-1.5 md:p-2 bg-indigo-50 rounded-xl shrink-0"><Receipt size={16} /></div>
+              <span className="text-[11px] font-semibold text-slate-500 leading-tight">Status Pajak</span>
+              <div className="p-1.5 bg-indigo-50 rounded-lg shrink-0"><Receipt size={15} /></div>
             </div>
-            <p className="text-2xl md:text-3xl font-black text-indigo-700">{kpis.taxableCount}</p>
-            <p className="text-[10px] md:text-xs font-bold text-slate-400">
-              <span className="text-indigo-600 font-extrabold">{kpis.taxableCount} PPN</span> · <span className="text-emerald-600 font-extrabold">{kpis.exemptCount} Bebas</span>
+            <p className="text-xl md:text-2xl font-extrabold text-indigo-700 tabular-nums">{kpis.taxableCount}</p>
+            <p className="text-[11px] font-medium text-slate-400">
+              <span className="text-indigo-600 font-semibold">{kpis.taxableCount} PPN</span> · <span className="text-emerald-600 font-semibold">{kpis.exemptCount} Bebas</span>
             </p>
           </div>
 
-          <div className="bg-white p-4 md:p-5 rounded-3xl border border-slate-100 shadow-sm space-y-1.5 md:space-y-2">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1.5">
             <div className="flex items-center justify-between text-indigo-600">
-              <span className="text-[10px] md:text-xs font-black uppercase tracking-wider text-slate-400 leading-tight">Rata-rata Margin</span>
-              <div className="p-1.5 md:p-2 bg-indigo-50 rounded-xl shrink-0"><Percent size={16} /></div>
+              <span className="text-[11px] font-semibold text-slate-500 leading-tight">Rata-rata Margin</span>
+              <div className="p-1.5 bg-indigo-50 rounded-lg shrink-0"><Percent size={15} /></div>
             </div>
-            <p className={`text-2xl md:text-3xl font-black ${kpis.avgMarginPct >= 15 ? 'text-emerald-600' : 'text-amber-600'}`}>
+            <p className={`text-xl md:text-2xl font-extrabold tabular-nums ${kpis.avgMarginPct >= 15 ? 'text-emerald-600' : 'text-amber-600'}`}>
               {kpis.avgMarginPct.toFixed(1)}%
             </p>
-            <p className="text-[10px] md:text-xs font-bold text-slate-400">Rata-rata laba kotor</p>
+            <p className="text-[11px] font-medium text-slate-400">Rata-rata laba kotor</p>
           </div>
 
-          <div className="bg-white p-4 md:p-5 rounded-3xl border border-slate-100 shadow-sm space-y-1.5 md:space-y-2">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1.5">
             <div className="flex items-center justify-between text-rose-600">
-              <span className="text-[10px] md:text-xs font-black uppercase tracking-wider text-slate-400 leading-tight">Total Modal</span>
-              <div className="p-1.5 md:p-2 bg-rose-50 rounded-xl shrink-0"><Layers size={16} /></div>
+              <span className="text-[11px] font-semibold text-slate-500 leading-tight">Total Modal</span>
+              <div className="p-1.5 bg-rose-50 rounded-lg shrink-0"><Layers size={15} /></div>
             </div>
-            <p className="text-sm md:text-base lg:text-lg font-black text-slate-900 leading-tight">
-              Rp {kpis.totalStockValue.toLocaleString('id-ID')}
+            <p className="text-sm md:text-base font-extrabold text-slate-900 tabular-nums leading-tight">
+              Rp{kpis.totalStockValue.toLocaleString('id-ID')}
             </p>
-            <p className="text-[10px] md:text-xs font-bold text-slate-400">Nilai aset stok aktif</p>
+            <p className="text-[11px] font-medium text-slate-400">Nilai aset stok aktif</p>
           </div>
 
-          <div className="bg-white p-4 md:p-5 rounded-3xl border border-slate-100 shadow-sm space-y-1.5 md:space-y-2">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1.5">
             <div className="flex items-center justify-between text-emerald-600">
-              <span className="text-[10px] md:text-xs font-black uppercase tracking-wider text-slate-400 leading-tight">Potensi Laba</span>
-              <div className="p-1.5 md:p-2 bg-emerald-50 rounded-xl shrink-0"><TrendingUp size={16} /></div>
+              <span className="text-[11px] font-semibold text-slate-500 leading-tight">Potensi Laba</span>
+              <div className="p-1.5 bg-emerald-50 rounded-lg shrink-0"><TrendingUp size={15} /></div>
             </div>
-            <p className="text-sm md:text-base lg:text-lg font-black text-emerald-600 leading-tight">
-              +Rp {kpis.totalPotentialProfit.toLocaleString('id-ID')}
+            <p className="text-sm md:text-base font-extrabold text-emerald-600 tabular-nums leading-tight">
+              +Rp{kpis.totalPotentialProfit.toLocaleString('id-ID')}
             </p>
-            <p className="text-[10px] md:text-xs font-bold text-slate-400">Estimasi profit jika laku</p>
+            <p className="text-[11px] font-medium text-slate-400">Estimasi profit stok</p>
           </div>
 
-          <div className={`p-4 md:p-5 rounded-3xl border shadow-sm space-y-1.5 md:space-y-2 ${kpis.avgDriftCount > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-100'}`}>
+          <div className={`p-4 rounded-2xl border shadow-xs space-y-1.5 ${kpis.avgDriftCount > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200/80'}`}>
             <div className={`flex items-center justify-between ${kpis.avgDriftCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
-              <span className="text-[10px] md:text-xs font-black uppercase tracking-wider text-slate-400 leading-tight">Selisih PO</span>
-              <div className={`p-1.5 md:p-2 rounded-xl shrink-0 ${kpis.avgDriftCount > 0 ? 'bg-amber-100' : 'bg-emerald-50'}`}>
-                <AlertTriangle size={16} />
+              <span className="text-[11px] font-semibold text-slate-500 leading-tight">Selisih PO</span>
+              <div className={`p-1.5 rounded-lg shrink-0 ${kpis.avgDriftCount > 0 ? 'bg-amber-100' : 'bg-emerald-50'}`}>
+                <AlertTriangle size={15} />
               </div>
             </div>
-            <p className={`text-2xl md:text-3xl font-black ${kpis.avgDriftCount > 0 ? 'text-amber-700' : 'text-emerald-600'}`}>
+            <p className={`text-xl md:text-2xl font-extrabold tabular-nums ${kpis.avgDriftCount > 0 ? 'text-amber-700' : 'text-emerald-600'}`}>
               {avgLoading ? '...' : kpis.avgDriftCount}
             </p>
-            <p className="text-[10px] md:text-xs font-bold text-slate-400">HPP ≠ PO Terakhir</p>
+            <p className="text-[11px] font-medium text-slate-400">HPP ≠ PO Terakhir</p>
           </div>
         </div>
 
@@ -2030,8 +2028,106 @@ export default function PricingHPPPage() {
                 <p className="text-xs text-slate-400">Silakan ubah kata kunci pencarian atau reset filter di atas.</p>
               </div>
             ) : (
-              <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
-                <div className="overflow-x-auto">
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+                {/* Mobile Card View (< md) */}
+                <div className="md:hidden divide-y divide-slate-100">
+                  {paginatedProducts.map((p) => {
+                    const avg = avgHppMap[p.id];
+                    const avgDiff = avg ? avg.avgCost - p.costPrice : null;
+                    const hasDrift = Boolean(avg && avg.avgCost > 0 && Math.abs(avgDiff!) > 100);
+                    const isSelected = selectedIds.has(p.id);
+                    const isLoss = p.marginPct <= 0;
+                    const isHealthy = p.isKvi ? p.marginPct >= 2 : p.marginPct >= 20;
+
+                    return (
+                      <div
+                        key={`mob-${p.id}`}
+                        className={`p-4 space-y-3 ${isSelected ? 'bg-blue-50/40' : 'bg-white'}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => toggleSelectOne(p.id)}
+                              className="pt-0.5 text-slate-400 hover:text-blue-600 shrink-0"
+                            >
+                              {isSelected ? (
+                                <CheckSquare size={17} className="text-blue-600" />
+                              ) : (
+                                <Square size={17} />
+                              )}
+                            </button>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 leading-snug">{p.name}</p>
+                              <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                                <span className="text-[11px] font-medium text-slate-400">
+                                  SKU: {p.sku || '-'}
+                                </span>
+                                <span className="text-[11px] font-semibold text-slate-500">
+                                  · Stok {p.stock} {p.unit}
+                                </span>
+                                {p.isKvi && (
+                                  <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-800">
+                                    KVI
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(p)}
+                              className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg font-bold text-xs flex items-center gap-1"
+                            >
+                              <Edit3 size={12} /> Ubah
+                            </button>
+                            <Link
+                              href={`/admin/products/edit/${p.id}`}
+                              className="p-1.5 bg-slate-50 hover:bg-slate-100 text-slate-500 rounded-lg"
+                              title="Edit Lengkap"
+                            >
+                              <ChevronRight size={14} />
+                            </Link>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5 bg-slate-50/80 p-3 rounded-xl border border-slate-100">
+                          <div>
+                            <p className="text-[10px] font-semibold text-slate-400 uppercase">HPP Aktif</p>
+                            <p className="text-xs font-extrabold text-slate-900 tabular-nums">
+                              Rp{p.costPrice.toLocaleString('id-ID')}
+                              <span className="text-[10px] font-medium text-slate-400">/{p.unit}</span>
+                            </p>
+                            {avg && avg.avgCost > 0 && (
+                              <p className={`text-[10px] font-semibold tabular-nums mt-0.5 ${hasDrift ? 'text-amber-600' : 'text-slate-400'}`}>
+                                PO: Rp{avg.avgCost.toLocaleString('id-ID')}
+                              </p>
+                            )}
+                          </div>
+
+                          <div>
+                            <p className="text-[10px] font-semibold text-slate-400 uppercase">Harga Ecer &amp; Margin</p>
+                            <p className="text-xs font-extrabold text-emerald-700 tabular-nums">
+                              Rp{p.priceEcer.toLocaleString('id-ID')}
+                            </p>
+                            <p
+                              className={`text-[10px] font-bold tabular-nums mt-0.5 ${
+                                isLoss ? 'text-rose-600' : isHealthy ? 'text-emerald-600' : 'text-amber-600'
+                              }`}
+                            >
+                              {p.marginRp >= 0 ? '+' : ''}Rp{p.marginRp.toLocaleString('id-ID')} ({p.marginPct.toFixed(1)}%)
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table View (>= md) */}
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs" style={{ minWidth: '900px' }}>
                     <thead className="sticky top-0 z-10">
                       <tr className="bg-slate-50 border-b border-slate-100 text-slate-400 uppercase tracking-widest font-black">
