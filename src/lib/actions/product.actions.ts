@@ -1497,12 +1497,11 @@ export async function updateProductPrice(payload: {
       updatedRaw.units = cleanedUnits;
     }
 
-    if (roundingStep && Number(roundingStep) > 0) {
-      updatedRaw.pricingStrategy = {
-        ...(existingRaw.pricingStrategy || {}),
-        roundingStep: Number(roundingStep),
-      };
-    }
+    updatedRaw.pricingStrategy = {
+      ...(existingRaw.pricingStrategy || {}),
+      mode: 'manual',
+      ...(roundingStep && Number(roundingStep) > 0 ? { roundingStep: Number(roundingStep) } : {}),
+    };
 
     if (isKvi !== undefined) {
       updatedRaw.isKvi = Boolean(isKvi);
