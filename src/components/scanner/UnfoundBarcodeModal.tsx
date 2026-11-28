@@ -25,19 +25,53 @@ export default function UnfoundBarcodeModal({
   const router = useRouter();
   const [mode, setMode] = useState<'choose' | 'link'>('choose');
   const [searchQuery, setSearchQuery] = useState('');
+  const [onlyActive, setOnlyActive] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<NormalizedProduct | null>(null);
   const [targetType, setTargetType] = useState<'main' | 'unit'>('main');
   const [selectedUnitCode, setSelectedUnitCode] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Filter existing products for search
-  const filteredProducts = useMemo(() => {
-    if (!searchQuery.trim()) return [];
+  // Filter & rank existing products for search (multi-kata bebas urutan + prioritas produk aktif)
+  const { filteredProducts, totalMatches } = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return products
-      .filter((p) => (p.name && p.name.toLowerCase().includes(q)) || (p.sku && p.sku.toLowerCase().includes(q)))
-      .slice(0, 8);
-  }, [searchQuery, products]);
+    if (!q) return { filteredProducts: [] as NormalizedProduct[], totalMatches: 0 };
+
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const matches = products.filter((p) => {
+      if (onlyActive && p.isActive === false) return false;
+      const unitBarcodes = Array.isArray(p.units)
+        ? p.units.map((u) => u.barcode || '').join(' ')
+        : '';
+      const haystack = `${p.name || ''} ${p.sku || ''} ${p.brand || ''} ${p.barcode || ''} ${unitBarcodes}`.toLowerCase();
+      return tokens.every((t) => haystack.includes(t));
+    });
+
+    matches.sort((a, b) => {
+      // 1. Produk aktif selalu di atas
+      const aActive = a.isActive !== false ? 1 : 0;
+      const bActive = b.isActive !== false ? 1 : 0;
+      if (aActive !== bActive) return bActive - aActive;
+
+      // 2. Nama/SKU yang diawali query atau sama persis lebih prioritas
+      const aName = (a.name || '').toLowerCase();
+      const bName = (b.name || '').toLowerCase();
+      const aStarts = aName.startsWith(q) || (a.sku || '').toLowerCase() === q ? 1 : 0;
+      const bStarts = bName.startsWith(q) || (b.sku || '').toLowerCase() === q ? 1 : 0;
+      if (aStarts !== bStarts) return bStarts - aStarts;
+
+      // 3. Stok > 0 lebih dulu
+      const aStock = Number(a.stock || 0) > 0 ? 1 : 0;
+      const bStock = Number(b.stock || 0) > 0 ? 1 : 0;
+      if (aStock !== bStock) return bStock - aStock;
+
+      return aName.localeCompare(bName, 'id-ID');
+    });
+
+    return {
+      filteredProducts: matches.slice(0, 30),
+      totalMatches: matches.length,
+    };
+  }, [searchQuery, products, onlyActive]);
 
   // Satuan tambahan yang terdaftar pada produk terpilih
   const availableProductUnits = useMemo(() => {
@@ -207,23 +241,41 @@ export default function UnfoundBarcodeModal({
               {/* Search Box */}
               {!selectedProduct ? (
                 <div className="flex flex-col gap-2">
-                  <label className="text-xs font-black uppercase text-gray-400">
-                    Cari Produk yang Sudah Ada di Toko
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-black uppercase text-gray-400">
+                      Cari Produk yang Sudah Ada di Toko
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-gray-600 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={onlyActive}
+                        onChange={(e) => setOnlyActive(e.target.checked)}
+                        className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      Hanya Produk Aktif
+                    </label>
+                  </div>
                   <div className="relative">
                     <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={15} />
                     <input
                       type="text"
                       autoFocus
-                      placeholder="Ketik nama produk atau SKU..."
+                      placeholder="Ketik nama produk, brand, SKU, atau barcode..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-bold outline-none focus:bg-white focus:ring-2 focus:ring-blue-100 focus:border-blue-400 transition-all"
                     />
                   </div>
 
+                  {searchQuery.trim() && (
+                    <p className="text-[11px] text-gray-400 font-medium px-1">
+                      Menampilkan {filteredProducts.length} dari {totalMatches} hasil
+                      {totalMatches > 30 ? ' (ketik lebih spesifik untuk mempersempit)' : ''}
+                    </p>
+                  )}
+
                   {/* Search Results List */}
-                  <div className="mt-1 flex flex-col gap-1 max-h-48 overflow-y-auto">
+                  <div className="mt-1 flex flex-col gap-1 max-h-60 overflow-y-auto">
                     {filteredProducts.map((p) => (
                       <button
                         key={p.id}
@@ -231,22 +283,40 @@ export default function UnfoundBarcodeModal({
                         onClick={() => handleSelectProduct(p)}
                         className="w-full p-2.5 text-left rounded-xl hover:bg-blue-50/60 border border-transparent hover:border-blue-200 flex items-center justify-between transition-all group"
                       >
-                        <div className="flex items-center gap-2.5">
-                          <Package size={16} className="text-gray-400 group-hover:text-blue-600" />
-                          <div>
-                            <p className="text-xs font-black text-gray-800 group-hover:text-blue-900">{p.name}</p>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Package size={16} className="text-gray-400 group-hover:text-blue-600 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="text-xs font-black text-gray-800 group-hover:text-blue-900 truncate">{p.name}</p>
+                              {p.isActive === false ? (
+                                <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-gray-100 text-gray-500">Arsip</span>
+                              ) : (
+                                <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-emerald-50 text-emerald-700">Aktif</span>
+                              )}
+                            </div>
                             <p className="text-xs text-gray-400 font-bold">
                               SKU: {p.sku || '-'} | Stok: {p.stock} {p.unit}
                             </p>
                           </div>
                         </div>
-                        <span className="text-xs font-black text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <span className="text-xs font-black text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2">
                           Pilih &rarr;
                         </span>
                       </button>
                     ))}
                     {searchQuery.trim() && filteredProducts.length === 0 && (
-                      <p className="text-center py-4 text-xs text-gray-400 font-bold">Produk tidak ditemukan</p>
+                      <div className="text-center py-4 space-y-1.5">
+                        <p className="text-xs text-gray-400 font-bold">Produk tidak ditemukan</p>
+                        {onlyActive && (
+                          <button
+                            type="button"
+                            onClick={() => setOnlyActive(false)}
+                            className="text-[11px] font-bold text-blue-600 hover:underline"
+                          >
+                            Coba cari termasuk produk arsip/non-aktif
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
