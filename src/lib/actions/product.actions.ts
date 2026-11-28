@@ -1671,6 +1671,7 @@ export async function getAllProductsAvgHpp(): Promise<
     const productStats: Record<string, { 
       lastPoCost: number; 
       lastPoDate?: string;
+      lastPoTime: number;
       lastPoSupplier?: string;
       lastPoNumber?: string;
       totalCost: number; 
@@ -1684,6 +1685,8 @@ export async function getAllProductsAvgHpp(): Promise<
       if (status === 'CANCELLED' || status === 'DIBATALKAN') continue;
 
       const poDate = raw.receivedAt || raw.createdAt || p.created_at;
+      const parsedTime = poDate ? new Date(poDate).getTime() : 0;
+      const poTime = Number.isFinite(parsedTime) ? parsedTime : 0;
       const poSupplier = raw.supplierName || raw.supplier;
       const poNumber = raw.poNumber || raw.reference;
 
@@ -1694,7 +1697,7 @@ export async function getAllProductsAvgHpp(): Promise<
 
         const qty = Number(item.quantity ?? item.qty ?? 1);
         const price = Number(item.unitPrice ?? item.purchasePrice ?? 0);
-        const conversion = Number(item.conversion ?? 1);
+        const conversion = Number(item.conversion ?? item.contains ?? 1);
 
         if (qty <= 0 || price <= 0) continue;
 
@@ -1703,10 +1706,10 @@ export async function getAllProductsAvgHpp(): Promise<
         const roundedCost = Math.round(costPerBaseUnit);
 
         if (!productStats[pid]) {
-          // Baris pertama yang ditemukan adalah PO TERAKHIR (karena order by created_at desc)
           productStats[pid] = {
             lastPoCost: roundedCost,
             lastPoDate: poDate,
+            lastPoTime: poTime,
             lastPoSupplier: poSupplier,
             lastPoNumber: poNumber,
             totalCost: qty * price,
@@ -1714,6 +1717,14 @@ export async function getAllProductsAvgHpp(): Promise<
             poCount: 1,
           };
         } else {
+          // Bandingkan tanggal PO aktual agar PO terbaru yang benar-benar menang
+          if (poTime >= productStats[pid].lastPoTime) {
+            productStats[pid].lastPoCost = roundedCost;
+            productStats[pid].lastPoDate = poDate;
+            productStats[pid].lastPoTime = poTime;
+            productStats[pid].lastPoSupplier = poSupplier;
+            productStats[pid].lastPoNumber = poNumber;
+          }
           productStats[pid].totalCost += qty * price;
           productStats[pid].totalQty += baseQty;
           productStats[pid].poCount += 1;
