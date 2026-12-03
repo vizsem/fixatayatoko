@@ -174,7 +174,7 @@ export default function PricingHPPPage() {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'ARCHIVED' | 'ALL'>('ACTIVE');
-  const [marginFilter, setMarginFilter] = useState<'ALL' | 'HEALTHY' | 'SLIM' | 'CRITICAL' | 'NEGATIVE' | 'NEEDS_REVIEW'>('ALL');
+  const [marginFilter, setMarginFilter] = useState<'ALL' | 'HEALTHY' | 'SLIM' | 'CRITICAL' | 'NEGATIVE' | 'NEEDS_REVIEW' | 'INVERTED_UNIT'>('ALL');
   const [kviFilter, setKviFilter] = useState<'ALL' | 'KVI' | 'REGULAR'>('ALL');
   const [variantFilter, setVariantFilter] = useState<'ALL' | 'VARIANTS' | 'PARENTS' | 'REGULAR'>('ALL');
   const [taxFilter, setTaxFilter] = useState<'ALL' | 'TAXABLE' | 'EXEMPT' | 'PPH22'>('ALL');
@@ -562,6 +562,28 @@ export default function PricingHPPPage() {
   );
 
   // Filtered & Sorted Products
+  const hasInvertedUnitPrice = useCallback((p: ProductItem) => {
+    if (p.isParent) return false;
+    const sorted = [
+      { code: p.unit, contains: 1, price: p.priceEcer },
+      ...(p.units || []).filter((u) => u.code !== p.unit && Number(u.contains || 0) > 1),
+    ]
+      .filter((u) => Number(u.price || 0) > 0 && Number(u.contains || 1) >= 1)
+      .sort((a, b) => Number(a.contains || 1) - Number(b.contains || 1));
+
+    for (let i = 1; i < sorted.length; i++) {
+      const prevPerPcs = Number(sorted[i - 1].price || 0) / Math.max(1, Number(sorted[i - 1].contains || 1));
+      const currPerPcs = Number(sorted[i].price || 0) / Math.max(1, Number(sorted[i].contains || 1));
+      if (currPerPcs > prevPerPcs + 0.01) return true;
+    }
+    return false;
+  }, []);
+
+  const invertedUnitCount = useMemo(
+    () => products.filter((p) => p.isActive && hasInvertedUnitPrice(p)).length,
+    [products, hasInvertedUnitPrice]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = search.toLowerCase().trim();
     return products
@@ -589,6 +611,8 @@ export default function PricingHPPPage() {
           matchMargin = p.marginPct <= 0;
         } else if (marginFilter === 'NEEDS_REVIEW') {
           matchMargin = (priceReviewByProduct.get(p.id)?.length || 0) > 0;
+        } else if (marginFilter === 'INVERTED_UNIT') {
+          matchMargin = hasInvertedUnitPrice(p);
         }
 
         let matchTax = true;
@@ -1660,7 +1684,26 @@ export default function PricingHPPPage() {
                   <option value="CRITICAL">🟠 Tipis (1-7%)</option>
                   <option value="NEGATIVE">🔴 Rugi (≤ 0%)</option>
                   <option value="NEEDS_REVIEW">🔴 Di bawah modal ({productsNeedingPriceReview})</option>
+                  <option value="INVERTED_UNIT">⚠️ Kemasan Kebalik ({invertedUnitCount})</option>
                 </select>
+
+                {invertedUnitCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMarginFilter(marginFilter === 'INVERTED_UNIT' ? 'ALL' : 'INVERTED_UNIT');
+                      setSelectedIds(new Set());
+                    }}
+                    className={`px-3 py-2 rounded-2xl text-xs font-bold border transition-colors shrink-0 ${
+                      marginFilter === 'INVERTED_UNIT'
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                    }`}
+                    title="Tampilkan produk yang harga kemasan besarnya lebih mahal dari beli eceran"
+                  >
+                    ⚠️ Kemasan Kebalik ({invertedUnitCount})
+                  </button>
+                )}
 
                 <select
                   value={taxFilter}

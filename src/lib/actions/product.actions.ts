@@ -383,25 +383,50 @@ export async function saveEditedProduct(id: string, payload: {
     const costChanged = oldCost !== newCost;
     const priceChanged = oldPrice !== newPrice;
 
+    const isParentOnlyFlag = Boolean(payload.raw_data?.isParentOnly || payload.raw_data?.is_parent_only);
+    const finalPrice = isParentOnlyFlag ? 0 : payload.price;
+    const finalCost = isParentOnlyFlag ? 0 : payload.cost_price;
+    const finalStock = isParentOnlyFlag ? 0 : payload.stock;
+    const finalRawData: Record<string, any> = {
+      ...payload.raw_data,
+      ID: cleanSku || payload.raw_data?.ID || id,
+      sku: cleanSku || payload.raw_data?.sku || id,
+      updatedAt: now,
+    };
+    if (isParentOnlyFlag) {
+      finalRawData.stock = 0;
+      finalRawData.Stok = 0;
+      finalRawData.stockByWarehouse = {};
+      finalRawData.price = 0;
+      finalRawData.Ecer = 0;
+      finalRawData.priceEcer = 0;
+      finalRawData.Modal = 0;
+      finalRawData.costPrice = 0;
+      finalRawData.purchasePrice = 0;
+      finalRawData.Grosir = 0;
+      finalRawData.priceGrosir = 0;
+      finalRawData.wholesalePrice = 0;
+      finalRawData.priceSemiGrosir = 0;
+      finalRawData.Harga_Semi_Grosir = 0;
+      if (Array.isArray(finalRawData.units)) {
+        finalRawData.units = finalRawData.units.map((u: any) => ({ ...u, price: 0 }));
+      }
+    }
+
     const { error } = await supabaseAdmin.from('products').upsert({
       id,
       sku: cleanSku,
       name: payload.name,
       category: payload.category,
       unit: payload.unit,
-      price: payload.price,
-      cost_price: payload.cost_price,
-      stock: payload.stock,
+      price: finalPrice,
+      cost_price: finalCost,
+      stock: finalStock,
       barcode: payload.barcode,
       image_url: payload.image_url,
       description: payload.description,
       is_active: payload.is_active,
-      raw_data: {
-        ...payload.raw_data,
-        ID: cleanSku || payload.raw_data?.ID || id,
-        sku: cleanSku || payload.raw_data?.sku || id,
-        updatedAt: now,
-      },
+      raw_data: finalRawData,
       updated_at: now,
     });
 
@@ -1451,6 +1476,12 @@ export async function updateProductPrice(payload: {
     if (fetchErr) throw fetchErr;
 
     const existingRaw = currentProd?.raw_data || {};
+    if (Boolean(existingRaw.isParentOnly || existingRaw.is_parent_only)) {
+      return {
+        success: false,
+        error: 'Produk Induk tidak memiliki harga & stok sendiri — silakan atur harga pada masing-masing anak varian.',
+      };
+    }
     const now = new Date().toISOString();
     const baseUnit = (currentProd?.unit || existingRaw.unit || existingRaw.Satuan || 'PCS').toUpperCase();
 
