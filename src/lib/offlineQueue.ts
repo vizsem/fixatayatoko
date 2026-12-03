@@ -8,7 +8,8 @@ import type { TransaksiKasirInput } from '@/lib/actions/cashier.actions';
 
 const DB_NAME = 'pos-offline-db';
 const STORE_NAME = 'tx-queue';
-const DB_VERSION = 1;
+const PRODUCT_STORE = 'product-cache';
+const DB_VERSION = 2;
 
 export type OfflineTx = {
   id: string;
@@ -25,8 +26,42 @@ function openDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains(PRODUCT_STORE)) {
+        db.createObjectStore(PRODUCT_STORE, { keyPath: 'key' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function saveCachedProducts(products: unknown[], categories: string[]): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(PRODUCT_STORE, 'readwrite');
+    tx.objectStore(PRODUCT_STORE).put({
+      key: 'catalog',
+      products,
+      categories,
+      updatedAt: Date.now(),
+    });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getCachedProducts<T = unknown>(): Promise<{
+  products: T[];
+  categories: string[];
+  updatedAt: number;
+} | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(PRODUCT_STORE, 'readonly');
+    const req = tx.objectStore(PRODUCT_STORE).get('catalog');
+    req.onsuccess = () => resolve((req.result as any) || null);
     req.onerror = () => reject(req.error);
   });
 }

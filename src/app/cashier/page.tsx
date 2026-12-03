@@ -16,7 +16,7 @@ import CameraBarcodeScannerModal from '@/components/scanner/CameraBarcodeScanner
 import { playScanBeep } from '@/lib/sound';
 import { simpanTransaksiKasir, processQuickOrderReturn } from '@/lib/actions/cashier.actions';
 import { resolveCustomerUnitPrice } from '@/lib/customer-pricing';
-import { enqueueOfflineTx, getOfflineQueue, syncOfflineQueue, removeOfflineTx } from '@/lib/offlineQueue';
+import { enqueueOfflineTx, getOfflineQueue, syncOfflineQueue, removeOfflineTx, saveCachedProducts, getCachedProducts } from '@/lib/offlineQueue';
 import type { OfflineTx } from '@/lib/offlineQueue';
 import { printToThermal, generateESCReceipt, formatWhatsAppReceipt } from '@/lib/printer';
 import AdminChatInterface from '@/components/AdminChatInterface';
@@ -1240,8 +1240,22 @@ Tetap lanjutkan menyimpan harga ini?`
     if (savedCart) setCart(JSON.parse(savedCart));
 
     const checkAuthAndShift = async () => {
-      // Cek Supabase session (sumber utama auth)
-      const { data: { user: supaUser } } = await supabase.auth.getUser();
+      // Cek Supabase session (sumber utama auth; jika offline fallback ke session lokal)
+      let supaUser = null;
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        supaUser = user;
+      } catch {
+        // abaikan error jaringan saat offline
+      }
+      if (!supaUser && typeof navigator !== 'undefined' && !navigator.onLine) {
+        try {
+          const { data: { session } } = await supabase.auth.getSession();
+          supaUser = session?.user ?? null;
+        } catch {
+          // abaikan
+        }
+      }
       if (supaUser) {
         const rememberedName = typeof window !== 'undefined' ? localStorage.getItem('pos_cashier_name') : null;
         const autoName = rememberedName || supaUser.user_metadata?.full_name || supaUser.user_metadata?.name || supaUser.email?.split('@')[0] || '';
@@ -1552,15 +1566,57 @@ Tetap lanjutkan menyimpan harga ini?`
   useEffect(() => {
     if (loading) return;
 
+    const loadOfflineCatalogFallback = async () => {
+      try {
+        const idbCache = await getCachedProducts<Product>();
+        if (idbCache && Array.isArray(idbCache.products) && idbCache.products.length > 0) {
+          setProducts(idbCache.products);
+          setFilteredProducts(idbCache.products);
+          if (Array.isArray(idbCache.categories) && idbCache.categories.length > 0) {
+            setCategories(idbCache.categories);
+          }
+          toast('📴 Mode Offline: Memuat ' + idbCache.products.length + ' produk dari cache lokal kasir.', { icon: '📦', duration: 4000 });
+          return true;
+        }
+      } catch (idbErr) {
+        console.warn('IndexedDB product cache fallback warning:', idbErr);
+      }
+
+      try {
+        const cached = localStorage.getItem('pos-cached-products');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setProducts(parsed);
+            setFilteredProducts(parsed);
+            const cachedCats = localStorage.getItem('pos-cached-categories');
+            if (cachedCats) setCategories(JSON.parse(cachedCats));
+            toast('📴 Mode Offline: Memuat ' + parsed.length + ' produk dari cache lokal kasir.', { icon: '📦', duration: 4000 });
+            return true;
+          }
+        }
+      } catch (parseErr) {
+        console.error('Error reading cached products:', parseErr);
+      }
+      return false;
+    };
+
     const fetchProducts = async () => {
       setIsFetchingProducts(true);
       try {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          const loaded = await loadOfflineCatalogFallback();
+          if (loaded) return;
+        }
+
         const { count, error: countErr } = await supabase
           .from('products')
           .select('*', { count: 'exact', head: true });
 
         if (countErr) {
           console.error('Error counting products:', countErr);
+          const loaded = await loadOfflineCatalogFallback();
+          if (loaded) return;
         }
 
         const pageSize = 1000;
@@ -1690,7 +1746,7 @@ Tetap lanjutkan menyimpan harga ini?`
         setProducts(p);
         setFilteredProducts(p);
 
-        // Cache katalog produk ke localStorage agar saat offline / refresh kasir tetap punya data
+        // Cache katalog produk ke localStorage (fallback cepat)
         try {
           localStorage.setItem('pos-cached-products', JSON.stringify(p));
         } catch (storageErr) {
@@ -1732,28 +1788,16 @@ Tetap lanjutkan menyimpan harga ini?`
 
         setCategories(activeProductCats);
         setSelectedCategory(prev => (prev === 'SEMUA' || activeProductCats.includes(prev) ? prev : 'SEMUA'));
+        saveCachedProducts(p, activeProductCats).catch((idbErr) => {
+          console.warn('IndexedDB saveCachedProducts warning:', idbErr);
+        });
         try {
           localStorage.setItem('pos-cached-categories', JSON.stringify(activeProductCats));
         } catch { }
       } catch (error) {
         console.error('Error fetching products:', error);
-        // Fallback muat dari cache lokal jika jaringan offline / gagal
-        try {
-          const cached = localStorage.getItem('pos-cached-products');
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              setProducts(parsed);
-              setFilteredProducts(parsed);
-              const cachedCats = localStorage.getItem('pos-cached-categories');
-              if (cachedCats) setCategories(JSON.parse(cachedCats));
-              toast('📴 Mode Offline: Memuat ' + parsed.length + ' produk dari cache lokal kasir.', { icon: '📦', duration: 4000 });
-              return;
-            }
-          }
-        } catch (parseErr) {
-          console.error('Error reading cached products:', parseErr);
-        }
+        const loaded = await loadOfflineCatalogFallback();
+        if (loaded) return;
         toast.error('Gagal memuat produk. Silakan periksa koneksi.');
       } finally {
         setIsFetchingProducts(false);
