@@ -2109,6 +2109,10 @@ export async function bulkUpdateTargetMargin(
               }
             }
             uPrice = Math.ceil(uPrice / 100) * 100;
+            // Pastikan harga kemasan lebih besar tidak melebihi harga ecer x isi
+            if (newBasePrice > 0 && contains > 1) {
+              uPrice = Math.min(uPrice, newBasePrice * contains);
+            }
             return { ...u, code, contains, price: uPrice };
           }
 
@@ -4643,6 +4647,10 @@ export async function bulkSetPriceTiers(
           price = round(baseCost * (1 + tier.value / 100));
         }
         price = Math.max(0, price);
+        // Pastikan tier grosir (minQty > 1) tidak lebih mahal dari harga ecer (basePrice)
+        if (tier.minQty > 1 && basePrice > 0) {
+          price = Math.min(price, basePrice);
+        }
         return {
           minQty: tier.minQty,
           price,

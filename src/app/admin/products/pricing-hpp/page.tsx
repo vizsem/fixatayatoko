@@ -1294,6 +1294,19 @@ export default function PricingHPPPage() {
         return;
       }
 
+      // Validasi Tier Pelanggan: Grosir <= Semi-Grosir <= Ecer
+      if (newPrice > 0 && newSemiGrosir > 0 && newSemiGrosir > newPrice) {
+        notify.error(`Harga Semi-Grosir (Rp${newSemiGrosir.toLocaleString('id-ID')}) tidak boleh lebih mahal dari Harga Ecer (Rp${newPrice.toLocaleString('id-ID')})!`);
+        setSavingEdit(false);
+        return;
+      }
+      const grosirUpperLimit = newSemiGrosir > 0 ? newSemiGrosir : newPrice;
+      if (grosirUpperLimit > 0 && newGrosir > 0 && newGrosir > grosirUpperLimit) {
+        notify.error(`Harga Grosir (Rp${newGrosir.toLocaleString('id-ID')}) tidak boleh lebih mahal dari ${newSemiGrosir > 0 ? 'Semi-Grosir' : 'Harga Ecer'} (Rp${grosirUpperLimit.toLocaleString('id-ID')})!`);
+        setSavingEdit(false);
+        return;
+      }
+
       // Sinkronisasi base unit di editUnits dengan newPrice
       const syncedUnits = editUnits.map(u => {
         if (u.code === editingProduct.unit) {
@@ -1301,6 +1314,24 @@ export default function PricingHPPPage() {
         }
         return u;
       });
+
+      // Validasi Tangga Satuan: kemasan lebih besar (RTG/CTN) tidak boleh lebih mahal per-pcs dari satuan di bawahnya
+      const sortedForCheck = [...syncedUnits]
+        .filter(u => Number(u.price || 0) > 0 && Number(u.contains || 1) >= 1)
+        .sort((a, b) => Number(a.contains || 1) - Number(b.contains || 1));
+      for (let i = 1; i < sortedForCheck.length; i++) {
+        const prev = sortedForCheck[i - 1];
+        const curr = sortedForCheck[i];
+        const prevPerPcs = Number(prev.price || 0) / Math.max(1, Number(prev.contains || 1));
+        const currPerPcs = Number(curr.price || 0) / Math.max(1, Number(curr.contains || 1));
+        if (currPerPcs > prevPerPcs + 0.01) {
+          notify.error(
+            `Harga ${curr.code} (Rp${Number(curr.price).toLocaleString('id-ID')} = Rp${Math.round(currPerPcs).toLocaleString('id-ID')}/pcs) lebih mahal dari ${prev.code} (Rp${Math.round(prevPerPcs).toLocaleString('id-ID')}/pcs)! Turunkan harga ${curr.code} atau sesuaikan harga ${prev.code}.`
+          );
+          setSavingEdit(false);
+          return;
+        }
+      }
 
       const result = await updateProductPrice({
         productId: editingProduct.id,
@@ -3521,6 +3552,11 @@ export default function PricingHPPPage() {
                               className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-slate-300 rounded-xl font-black text-xs text-blue-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
                             />
                           </div>
+                          {!isBase && currentPrice > 0 && editPriceEcer > 0 && currentPrice > editPriceEcer * (u.contains || 1) && (
+                            <p className="text-[10px] font-bold text-rose-600 mt-1">
+                              ⚠️ Lebih mahal dari ecer ({u.contains}×Rp{editPriceEcer.toLocaleString('id-ID')} = Rp{(editPriceEcer * (u.contains || 1)).toLocaleString('id-ID')})
+                            </p>
+                          )}
                         </div>
 
                         {/* Info Margin & Quick Set Margin per Satuan */}
@@ -3827,6 +3863,11 @@ export default function PricingHPPPage() {
                       className="w-full pl-9 pr-3 py-2 bg-emerald-50/60 border border-emerald-200 rounded-2xl font-black text-xs text-emerald-950 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                     />
                   </div>
+                  {editPriceEcer > 0 && editPriceSemiGrosir > editPriceEcer && (
+                    <p className="text-[10px] font-bold text-rose-600">
+                      ⚠️ Tidak boleh lebih mahal dari Ecer (Rp{editPriceEcer.toLocaleString('id-ID')})
+                    </p>
+                  )}
                 </div>
 
                 {/* Grosir */}
@@ -3850,6 +3891,11 @@ export default function PricingHPPPage() {
                       className="w-full pl-9 pr-3 py-2 bg-purple-50/60 border border-purple-200 rounded-2xl font-black text-xs text-purple-950 focus:bg-white focus:ring-2 focus:ring-purple-500 focus:outline-none"
                     />
                   </div>
+                  {editPriceGrosir > 0 && (editPriceSemiGrosir > 0 ? editPriceGrosir > editPriceSemiGrosir : (editPriceEcer > 0 && editPriceGrosir > editPriceEcer)) && (
+                    <p className="text-[10px] font-bold text-rose-600">
+                      ⚠️ Tidak boleh lebih mahal dari {editPriceSemiGrosir > 0 ? 'Semi-Grosir' : 'Ecer'}
+                    </p>
+                  )}
                 </div>
 
                 {/* Min Qty Grosir */}
