@@ -2811,65 +2811,69 @@ Tetap lanjutkan menyimpan harga ini?`
           </div>
         </div>
       )}
-      <nav className="bg-white border-b px-4 md:px-6 py-3 flex flex-col md:flex-row md:items-center justify-between shadow-sm sticky top-0 z-30 gap-3 md:gap-0">
+      <nav className="bg-white border-b border-slate-200/80 px-4 md:px-6 py-2.5 flex flex-col md:flex-row md:items-center justify-between shadow-2xs sticky top-0 z-30 gap-2.5 md:gap-4">
         <div className="flex items-center justify-between w-full md:w-auto">
-          <h1 className="text-xl font-black italic text-green-600">ATAYATOKO <span className="text-gray-400 not-italic font-medium text-sm">POS</span></h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-extrabold tracking-tight text-slate-900">ATAYATOKO</h1>
+            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+              POS
+            </span>
+          </div>
 
           {/* Mobile Notifications */}
-          <div className="flex md:hidden items-center gap-3">
-            <button onClick={() => setShowSettings(true)} className="p-1.5 bg-gray-100 rounded-full hover:bg-purple-50 group transition-colors" title="Pengaturan Kasir">
-              <Settings size={18} className="group-hover:text-purple-600" />
+          <div className="flex md:hidden items-center gap-2">
+            <button onClick={() => setShowSettings(true)} className="p-2 bg-slate-100 rounded-xl hover:bg-purple-50 text-slate-600 transition-colors" title="Pengaturan Kasir">
+              <Settings size={17} />
             </button>
-            <button onClick={() => setShowChatModal(true)} className="relative p-1.5 bg-gray-100 rounded-full hover:bg-green-50 group transition-colors">
-              <MessageSquare size={18} className="group-hover:text-green-600" />
-              {chatUnreadCount > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white text-xs w-4 h-4 flex items-center justify-center rounded-full border-2 border-white animate-bounce">{chatUnreadCount}</span>}
+            <button onClick={() => setShowChatModal(true)} className="relative p-2 bg-slate-100 rounded-xl hover:bg-emerald-50 text-slate-600 transition-colors">
+              <MessageSquare size={17} />
+              {chatUnreadCount > 0 && <span className="absolute -top-1 -right-1 bg-rose-600 text-white text-[10px] font-bold w-4 h-4 flex items-center justify-center rounded-full border-2 border-white">{chatUnreadCount}</span>}
             </button>
-            <button onClick={() => setIsDrawerOpen(true)} className="relative p-1.5 bg-gray-100 rounded-full hover:bg-blue-50 group transition-colors">
-              <Bell size={18} className="group-hover:text-blue-600" />
-              {newOrderCount > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white text-xs w-4 h-4 flex items-center justify-center rounded-full border-2 border-white animate-bounce">{newOrderCount}</span>}
+            <button onClick={() => setIsDrawerOpen(true)} className="relative p-2 bg-slate-100 rounded-xl hover:bg-blue-50 text-slate-600 transition-colors">
+              <Bell size={17} />
+              {newOrderCount > 0 && <span className="absolute -top-1 -right-1 bg-rose-600 text-white text-[10px] font-bold w-4 h-4 flex items-center justify-center rounded-full border-2 border-white">{newOrderCount}</span>}
             </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 overflow-x-auto hide-scrollbar pb-1 md:pb-0 w-full md:w-auto">
+        <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
           {/* Offline + Queue Badge */}
           {(isOffline || offlineQueueCount > 0) && (
-            <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${isOffline ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-amber-100 text-amber-700'
-              }`}>
-              <span className={`w-2 h-2 rounded-full ${isOffline ? 'bg-red-500' : 'bg-amber-500'}`} />
-              {isOffline ? 'OFFLINE' : ''}
+            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 transition-all ${isOffline ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
+              <span className={`w-2 h-2 rounded-full ${isOffline ? 'bg-rose-500 animate-pulse' : 'bg-amber-500'}`} />
+              {isOffline ? 'Offline' : ''}
               {offlineQueueCount > 0 && (
-                <span className="bg-amber-500 text-white px-1.5 py-0.5 rounded-full text-[10px] font-black">
+                <span className="bg-amber-600 text-white px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums">
                   {offlineQueueCount} antrian
                 </span>
               )}
               {isSyncing && <span className="animate-spin text-[10px]">🔄</span>}
             </div>
           )}
-          <div className="flex bg-gray-100 rounded-lg p-1 shrink-0">
-            <button onClick={() => setActiveTab('pos')} className={`px-3 md:px-4 py-1.5 rounded-md text-xs md:text-xs font-bold uppercase transition-all ${activeTab === 'pos' ? 'bg-white shadow text-green-600' : 'text-gray-400'}`}>Kasir</button>
-            <button onClick={() => setActiveTab('orders')} className={`px-3 md:px-4 py-1.5 rounded-md text-xs md:text-xs font-bold uppercase transition-all ${activeTab === 'orders' ? 'bg-white shadow text-green-600' : 'text-gray-400'}`}>Riwayat Order</button>
+          <div className="flex bg-slate-100 rounded-xl p-1 shrink-0">
+            <button onClick={() => setActiveTab('pos')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'pos' ? 'bg-white shadow-2xs text-emerald-700' : 'text-slate-500 hover:text-slate-700'}`}>Kasir</button>
+            <button onClick={() => setActiveTab('orders')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'orders' ? 'bg-white shadow-2xs text-emerald-700' : 'text-slate-500 hover:text-slate-700'}`}>Riwayat Order</button>
           </div>
 
           {/* Tombol Retur Penjualan Cepat */}
           <button
             type="button"
             onClick={() => setShowReturModal(true)}
-            className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-black border border-rose-200 uppercase flex items-center gap-1.5 transition-all shrink-0 shadow-2xs"
+            className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-semibold border border-rose-200 flex items-center gap-1.5 transition-colors shrink-0"
             title="Retur Penjualan Cepat via No Struk"
           >
-            <Undo2 size={13} />
-            <span className="hidden sm:inline">Retur Struk</span>
+            <Undo2 size={14} />
+            <span>Retur</span>
           </button>
 
           {/* Tombol Layar Pembeli (Customer Display) */}
           <button
             type="button"
             onClick={() => window.open('/cashier/display', '_blank', 'width=1024,height=768')}
-            className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-black uppercase flex items-center gap-1.5 transition-all shrink-0 shadow-2xs"
+            className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0"
             title="Buka Layar Pembeli (Customer Facing Display)"
           >
-            <Monitor size={13} />
+            <Monitor size={14} />
             <span className="hidden sm:inline">Layar Pembeli</span>
           </button>
 
@@ -2878,11 +2882,12 @@ Tetap lanjutkan menyimpan harga ini?`
             <button
               type="button"
               onClick={handleReprintLastReceipt}
-              className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-black border border-blue-200 uppercase flex items-center gap-1.5 transition-all shrink-0"
+              className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl text-xs font-semibold border border-blue-200 flex items-center gap-1.5 transition-colors shrink-0"
               title="Cetak Ulang Struk Terakhir [F12]"
             >
-              <RotateCcw size={13} />
-              <span className="hidden sm:inline">Cetak Ulang</span> [F12]
+              <RotateCcw size={14} />
+              <span className="hidden sm:inline">Cetak Ulang</span>
+              <span className="text-[10px] opacity-75">[F12]</span>
             </button>
           )}
 
@@ -2891,20 +2896,20 @@ Tetap lanjutkan menyimpan harga ini?`
             <button
               type="button"
               onClick={() => setShowHeldModal(true)}
-              className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg text-xs font-black border border-amber-300 uppercase flex items-center gap-1.5 transition-all shrink-0 animate-pulse"
+              className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl text-xs font-semibold border border-amber-300 flex items-center gap-1.5 transition-colors shrink-0"
               title="Buka Transaksi yang Ditahan"
             >
-              <PauseCircle size={13} />
-              <span>{heldCarts.length} Ditahan</span>
+              <PauseCircle size={14} />
+              <span className="tabular-nums">{heldCarts.length} Ditahan</span>
             </button>
           )}
           {currentShift && (
-            <div className="flex items-center gap-2 shrink-0 md:ml-4 md:border-l md:pl-4">
+            <div className="flex items-center gap-2 shrink-0 md:ml-2 md:border-l md:border-slate-200 md:pl-3">
               <div className="hidden md:flex flex-col text-right">
-                <span className="text-xs font-bold text-gray-400 uppercase">Shift Aktif</span>
-                <span className="text-xs font-black text-gray-700">{currentShift.cashierName}</span>
+                <span className="text-[10px] font-semibold text-slate-400">Shift Aktif</span>
+                <span className="text-xs font-bold text-slate-700">{currentShift.cashierName}</span>
               </div>
-              <button onClick={prepareCloseShift} className="px-3 py-1.5 md:py-2 bg-red-50 text-red-600 rounded-lg text-xs font-black hover:bg-red-100 border border-red-100 uppercase shrink-0">
+              <button onClick={prepareCloseShift} className="px-3 py-1.5 bg-rose-50 text-rose-600 rounded-xl text-xs font-semibold hover:bg-rose-100 border border-rose-200 shrink-0 transition-colors">
                 Tutup Shift
               </button>
             </div>
@@ -2912,17 +2917,17 @@ Tetap lanjutkan menyimpan harga ini?`
         </div>
 
         {/* Desktop Notifications */}
-        <div className="hidden md:flex items-center gap-4">
-          <button onClick={() => setShowSettings(true)} className="p-2 bg-gray-100 rounded-full hover:bg-purple-50 group transition-colors" title="Pengaturan Kasir">
-            <Settings size={20} className="group-hover:text-purple-600" />
+        <div className="hidden md:flex items-center gap-2.5 shrink-0">
+          <button onClick={() => setShowSettings(true)} className="p-2 bg-slate-100 rounded-xl hover:bg-purple-50 text-slate-600 hover:text-purple-600 transition-colors" title="Pengaturan Kasir">
+            <Settings size={18} />
           </button>
-          <button onClick={() => setShowChatModal(true)} className="relative p-2 bg-gray-100 rounded-full hover:bg-green-50 group transition-colors">
-            <MessageSquare size={20} className="group-hover:text-green-600" />
-            {chatUnreadCount > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white text-xs w-5 h-5 flex items-center justify-center rounded-full border-2 border-white animate-bounce">{chatUnreadCount}</span>}
+          <button onClick={() => setShowChatModal(true)} className="relative p-2 bg-slate-100 rounded-xl hover:bg-emerald-50 text-slate-600 hover:text-emerald-600 transition-colors">
+            <MessageSquare size={18} />
+            {chatUnreadCount > 0 && <span className="absolute -top-1 -right-1 bg-rose-600 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-white">{chatUnreadCount}</span>}
           </button>
-          <button onClick={() => setIsDrawerOpen(true)} className="relative p-2 bg-gray-100 rounded-full hover:bg-blue-50 group transition-colors">
-            <Bell size={20} className="group-hover:text-blue-600" />
-            {newOrderCount > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white text-xs w-5 h-5 flex items-center justify-center rounded-full border-2 border-white animate-bounce">{newOrderCount}</span>}
+          <button onClick={() => setIsDrawerOpen(true)} className="relative p-2 bg-slate-100 rounded-xl hover:bg-blue-50 text-slate-600 hover:text-blue-600 transition-colors">
+            <Bell size={18} />
+            {newOrderCount > 0 && <span className="absolute -top-1 -right-1 bg-rose-600 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-white">{newOrderCount}</span>}
           </button>
         </div>
       </nav>
@@ -3140,7 +3145,7 @@ Tetap lanjutkan menyimpan harga ini?`
                             </span>
                           ) : (
                             <div>
-                              <div className="text-xs sm:text-sm font-black text-green-700">
+                              <div className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums">
                                 Rp{(p.displayPrice || p.price).toLocaleString()}
                               </div>
                               {(p.units || []).filter(u => u.contains && Number(u.contains) > 1).length > 0 && (
@@ -3338,32 +3343,37 @@ Tetap lanjutkan menyimpan harga ini?`
               : 'hidden xl:flex'
             }`}>
             {isMobileCartOpen && (
-              <div className="xl:hidden flex items-center justify-between mb-2">
-                <button onClick={() => setIsMobileCartOpen(false)} className="flex items-center gap-2 text-gray-500 font-bold text-xs uppercase">
-                  <X size={18} /> Kembali ke List Produk
+              <div className="xl:hidden flex items-center justify-between mb-1">
+                <button onClick={() => setIsMobileCartOpen(false)} className="flex items-center gap-1.5 text-slate-600 font-semibold text-xs">
+                  <X size={18} /> Kembali ke Produk
                 </button>
-                <div className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-black tracking-widest uppercase">Cart Mode</div>
+                <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full text-xs font-bold">
+                  Keranjang Belanja
+                </span>
               </div>
             )}
 
-            <div className={`p-3 rounded-2xl text-white font-black text-center text-xs tracking-widest flex items-center justify-center gap-2 shadow-sm shrink-0 ${transactionType === 'toko' ? 'bg-green-600' : (transactionType === 'online' ? 'bg-blue-600' : (transactionType === 'shopee' ? 'bg-orange-500' : 'bg-black'))} ${transactionType !== 'toko' ? 'animate-pulse' : ''}`}>
-              {transactionType === 'toko' && <><CheckCircle size={14} /> MODE TRANSAKSI TOKO</>}
-
-              {transactionType === 'online' && <><Truck size={14} /> MODE PESANAN ONLINE</>}
-              {transactionType === 'shopee' && <><Package size={14} /> MODE SHOPEE</>}
-              {transactionType === 'tiktok' && <><ShoppingBag size={14} /> MODE TIKTOK</>}
-            </div>
-
-            <div className="bg-white rounded-3xl shadow-sm border border-gray-100 flex flex-col overflow-hidden flex-1 min-h-0">
-              <div className="p-3.5 md:p-4 border-b flex items-center justify-between bg-gray-50/50 shrink-0">
-                <div className="flex items-center gap-2">
-                  <ShoppingCart size={18} className={transactionType === 'online' ? 'text-blue-600' : 'text-green-600'} />
-                  <h2 className="font-black text-xs uppercase tracking-widest text-gray-700">Keranjang</h2>
+            <div className="bg-white rounded-2xl shadow-xs border border-slate-200/80 flex flex-col overflow-hidden flex-1 min-h-0">
+              <div className="p-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70 shrink-0 gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShoppingCart size={17} className={transactionType === 'online' ? 'text-blue-600' : 'text-emerald-600'} />
+                  <h2 className="font-bold text-xs text-slate-800">Keranjang</h2>
+                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                    transactionType === 'toko'
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : transactionType === 'online'
+                      ? 'bg-blue-100 text-blue-700'
+                      : transactionType === 'shopee'
+                      ? 'bg-orange-100 text-orange-700'
+                      : 'bg-slate-800 text-white'
+                  }`}>
+                    {transactionType === 'toko' ? 'Toko' : transactionType === 'online' ? 'Online' : transactionType === 'shopee' ? 'Shopee' : 'TikTok'}
+                  </span>
                   {heldCarts.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setShowHeldModal(true)}
-                      className="px-2 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-full text-[10px] font-black animate-pulse transition-all cursor-pointer"
+                      className="px-2 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-full text-[10px] font-bold transition-colors cursor-pointer tabular-nums"
                       title="Lihat transaksi yang ditahan"
                     >
                       {heldCarts.length} Ditahan
@@ -3375,7 +3385,7 @@ Tetap lanjutkan menyimpan harga ini?`
                     <button
                       type="button"
                       onClick={handleHoldCart}
-                      className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-lg text-[10px] font-black uppercase flex items-center gap-1 transition-all"
+                      className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors"
                       title="Tahan transaksi saat ini [F4]"
                     >
                       <PauseCircle size={12} />
@@ -4035,18 +4045,18 @@ Tetap lanjutkan menyimpan harga ini?`
                   </div>
                 )}
 
-                <div className="flex justify-between items-center py-2 border-t border-gray-100">
+                <div className="flex justify-between items-center py-2 border-t border-slate-100">
                   <div>
-                    <span className="text-xs font-black text-gray-400 uppercase">Total Belanja</span>
-                    {cart.length > 0 && <p className="text-xs text-gray-400">{cart.reduce((s, i) => s + i.quantity, 0)} item · {cart.length} produk</p>}
+                    <span className="text-xs font-bold text-slate-500">Total Belanja</span>
+                    {cart.length > 0 && <p className="text-[11px] text-slate-400 tabular-nums">{cart.reduce((s, i) => s + i.quantity, 0)} item · {cart.length} produk</p>}
                   </div>
-                  <span className={`text-2xl font-black ${transactionType === 'online' ? 'text-blue-600' : 'text-green-600'}`}>Rp{total.toLocaleString()}</span>
+                  <span className={`text-2xl font-extrabold tabular-nums ${transactionType === 'online' ? 'text-blue-600' : 'text-emerald-600'}`}>Rp{total.toLocaleString()}</span>
                 </div>
 
                 <button
                   disabled={isProcessing || cart.length === 0}
                   onClick={handleTransaction}
-                  className={`w-full py-4 rounded-2xl font-black uppercase text-sm text-white shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] ${transactionType === 'online' ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-200' : 'bg-green-600 hover:bg-green-700 shadow-green-200'
+                  className={`w-full py-3.5 rounded-xl font-bold text-sm text-white shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] ${transactionType === 'online' ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-200' : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200'
                     }`}
                 >
                   {isProcessing ? (
@@ -4112,8 +4122,8 @@ Tetap lanjutkan menyimpan harga ini?`
                     { label: 'Non-Tunai', value: `${nonCashCount} transaksi`, color: 'text-purple-600', bg: 'bg-purple-50' },
                   ].map(s => (
                     <div key={s.label} className={`${s.bg} rounded-2xl p-3 text-center`}>
-                      <p className={`text-sm font-black ${s.color}`}>{s.value}</p>
-                      <p className="text-xs text-gray-500 font-bold mt-0.5">{s.label}</p>
+                      <p className={`text-sm font-extrabold tabular-nums ${s.color}`}>{s.value}</p>
+                      <p className="text-xs text-gray-500 font-semibold mt-0.5">{s.label}</p>
                     </div>
                   ))}
                 </div>
