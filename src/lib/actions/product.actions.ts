@@ -22,6 +22,7 @@ import { findPricesBelowTarget } from '@/lib/pricing-review';
 import { MARKETPLACE_CATEGORIES, classifyProduct } from '@/lib/marketplace-categories';
 import { inheritParentUnits } from '@/lib/normalize';
 import { getCategoryPrefix, generateVariantSuffix, formatDisplaySku } from '@/lib/sku-generator';
+import { cleanCategoryName } from '@/lib/format';
 import { SATUAN_VALUES, type SatuanItem } from '@/lib/constants/satuan';
 
 /**
@@ -4414,28 +4415,32 @@ function matchesCategorySlug(
     return true;
   }
 
-  const normCatName = (categoryName || '').toLowerCase().trim();
-  if (!normCatName) return false;
+  // Cek kecocokan nama asli maupun nama bersih (tanpa kode angka marketplace seperti "(917896)")
+  const candidates = Array.from(
+    new Set([categoryName, cleanCategoryName(categoryName)].map((s) => (s || '').toLowerCase().trim()).filter(Boolean))
+  );
 
-  // 2. Cek nama persis
-  if (normCatName === normTarget) return true;
+  for (const normCatName of candidates) {
+    // 2. Cek nama persis
+    if (normCatName === normTarget) return true;
 
-  // 3. Format standar: replace non-alphanumeric dengan '-' (cth: "Bahan & Bumbu" -> "bahan-bumbu")
-  const standardSlug = normCatName.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  if (standardSlug === normTarget) return true;
+    // 3. Format standar: replace non-alphanumeric dengan '-' (cth: "Bahan & Bumbu" -> "bahan-bumbu")
+    const standardSlug = normCatName.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    if (standardSlug === normTarget) return true;
 
-  // 4. Format dengan 'dan': replace '&' dengan 'dan' (cth: "Bahan & Bumbu" -> "bahan-dan-bumbu")
-  const danSlug = normCatName.replace(/&/g, 'dan').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  if (danSlug === normTarget) return true;
+    // 4. Format dengan 'dan': replace '&' dengan 'dan' (cth: "Bahan & Bumbu" -> "bahan-dan-bumbu")
+    const danSlug = normCatName.replace(/&/g, 'dan').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    if (danSlug === normTarget) return true;
 
-  // 5. Format spasi (cth: "bahan-bumbu" -> "bahan bumbu")
-  const spaceSlug = normTarget.replace(/-/g, ' ');
-  if (normCatName === spaceSlug) return true;
+    // 5. Format spasi (cth: "bahan-bumbu" -> "bahan bumbu")
+    const spaceSlug = normTarget.replace(/-/g, ' ');
+    if (normCatName === spaceSlug) return true;
 
-  // 6. Pencocokan tanpa spasi & strip (cth: "bahanbumbu")
-  const strippedCat = normCatName.replace(/[^a-z0-9]/g, '');
-  const strippedTarget = normTarget.replace(/[^a-z0-9]/g, '');
-  if (strippedCat && strippedCat === strippedTarget) return true;
+    // 6. Pencocokan tanpa spasi & strip (cth: "bahanbumbu")
+    const strippedCat = normCatName.replace(/[^a-z0-9]/g, '');
+    const strippedTarget = normTarget.replace(/[^a-z0-9]/g, '');
+    if (strippedCat && strippedCat === strippedTarget) return true;
+  }
 
   return false;
 }
@@ -4466,9 +4471,13 @@ export async function getCategoryPageData(slug: string) {
       const catName = c.name || raw.name || '';
       const catSlug = c.slug || raw.slug || '';
       if (matchesCategorySlug(catName, catSlug, cleanSlug)) {
-        matchedCategoryName = catName;
-        matchedCategoryIcon = raw.icon || c.icon || '📦';
-        break;
+        const cleaned = cleanCategoryName(catName);
+        if (!matchedCategoryName || catName.toLowerCase() === cleaned.toLowerCase()) {
+          matchedCategoryName = cleaned;
+        }
+        if (raw.icon || c.icon) {
+          matchedCategoryIcon = raw.icon || c.icon;
+        }
       }
     }
 
@@ -4483,7 +4492,7 @@ export async function getCategoryPageData(slug: string) {
       const uniqueCats = Array.from(new Set((prodCatRows || []).map(r => (r.category || '').trim()).filter(Boolean)));
       for (const catName of uniqueCats) {
         if (matchesCategorySlug(catName, undefined, cleanSlug)) {
-          matchedCategoryName = catName;
+          matchedCategoryName = cleanCategoryName(catName);
           break;
         }
       }
@@ -4494,19 +4503,35 @@ export async function getCategoryPageData(slug: string) {
       matchedCategoryName = cleanSlug.replace(/-/g, ' ');
     }
 
-    // 3. Ambil produk aktif untuk kategori ini langsung dari database
-    const { data: products, error } = await supabaseAdmin
+    // 3. Ambil semua produk aktif lalu cocokkan semua variasi kategori (termasuk kode marketplace)
+    const { data: allActiveProducts, error } = await supabaseAdmin
       .from('products')
       .select('*')
-      .ilike('category', matchedCategoryName)
       .or('is_active.eq.true,is_active.is.null')
-      .order('name', { ascending: true })
-      .limit(300);
+      .order('name', { ascending: true });
 
     if (error) {
       console.error('getCategoryPageData query error:', error);
       return { success: false, categoryName: matchedCategoryName, categoryIcon: matchedCategoryIcon, products: [], error: error.message };
     }
+
+    const products = (allActiveProducts || []).filter((p: any) => {
+      const raw = p.raw_data || {};
+      const isArchived =
+        p.is_active === false ||
+        raw.isActive === false ||
+        raw.isActive === 'false' ||
+        raw.status === 'ARCHIVED';
+      if (isArchived) return false;
+      if (Boolean(raw.isParentOnly || raw.is_parent_only)) return false;
+
+      const cat1 = String(p.category || '').trim();
+      const cat2 = String(raw.Kategori || raw.kategori || raw.category || '').trim();
+      return (
+        (cat1 && matchesCategorySlug(cat1, undefined, cleanSlug)) ||
+        (cat2 && matchesCategorySlug(cat2, undefined, cleanSlug))
+      );
+    }).slice(0, 300);
 
     // Ambil setting displayWarehouseId jika ada
     let displayWarehouseId: string | null = null;
