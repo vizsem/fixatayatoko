@@ -20,6 +20,8 @@ import {
   detachVariantAction,
   bulkUpdatePreOrderAction,
   bulkMoveCategoryAction,
+  renameCategoryAction,
+  updateCategoriesOrderAction,
   getCategories,
   toggleParentOnlyAction,
   syncParentNameToChildrenAction,
@@ -400,9 +402,16 @@ export default function AdminProducts() {
   const [bulkPoNotes, setBulkPoNotes] = useState('');
   const [bulkPoSaving, setBulkPoSaving] = useState(false);
   const [showBulkCatModal, setShowBulkCatModal] = useState(false);
+  const [catModalTab, setCatModalTab] = useState<'move' | 'rename' | 'order'>('move');
   const [bulkTargetCategory, setBulkTargetCategory] = useState('');
   const [bulkCatSaving, setBulkCatSaving] = useState(false);
   const [categoryList, setCategoryList] = useState<string[]>([]);
+  const [categoryMetaList, setCategoryMetaList] = useState<Array<{ name: string; sort_order: number }>>([]);
+  const [renameOldCat, setRenameOldCat] = useState('');
+  const [renameNewCat, setRenameNewCat] = useState('');
+  const [renamingCat, setRenamingCat] = useState(false);
+  const [orderedCatList, setOrderedCatList] = useState<string[]>([]);
+  const [savingCatOrder, setSavingCatOrder] = useState(false);
   const [expandedParents, setExpandedParents] = useState<Set<string>>(new Set());
   const [viewHierarchy, setViewHierarchy] = useState<'grouped' | 'flat' | 'parents_only' | 'variants_only'>('grouped');
   const [detachingId, setDetachingId] = useState<string | null>(null);
@@ -620,10 +629,25 @@ export default function AdminProducts() {
     fetchCounts();
   }, [showInactive]);
 
-  // Fetch category list for bulk move
+  // Fetch category list (deduplicated & with sort_order)
   useEffect(() => {
     getCategories().then(cats => {
-      setCategoryList(cats.map((c: any) => c.name).sort((a: string, b: string) => a.localeCompare(b)));
+      const seen = new Map<string, { name: string; sort_order: number }>();
+      for (const c of cats as any[]) {
+        const name = String(c.name || '').trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        const order = Number(c.sort_order ?? 999);
+        const existing = seen.get(key);
+        if (!existing || order < existing.sort_order) {
+          seen.set(key, { name, sort_order: order });
+        }
+      }
+      const uniqueMeta = Array.from(seen.values()).sort(
+        (a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'id-ID')
+      );
+      setCategoryMetaList(uniqueMeta);
+      setCategoryList(uniqueMeta.map(c => c.name));
     }).catch(() => {});
   }, []);
 
@@ -773,6 +797,93 @@ export default function AdminProducts() {
     });
     return map;
   }, [rows]);
+
+  // Daftar kategori yang benar-benar AKTIF di Web & Kasir (diambil dari produk aktif, diurutkan sesuai sort_order)
+  const activeWebKasirCategories = useMemo(() => {
+    const orderMap = new Map<string, number>();
+    categoryMetaList.forEach(c => orderMap.set(c.name.toLowerCase(), c.sort_order));
+
+    const counts = new Map<string, { name: string; count: number; sort_order: number }>();
+    rows.forEach((p) => {
+      if (p.isActive === false) return;
+      const rawCat = String((p as any).category || (p as any).Kategori || '').trim();
+      if (!rawCat || ['SEMUA', 'SEMUA KATEGORI', 'NULL', 'UNDEFINED'].includes(rawCat.toUpperCase())) return;
+      const key = rawCat.toLowerCase();
+      const existing = counts.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(key, {
+          name: rawCat,
+          count: 1,
+          sort_order: orderMap.get(key) ?? 999,
+        });
+      }
+    });
+
+    return Array.from(counts.values()).sort(
+      (a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'id-ID')
+    );
+  }, [rows, categoryMetaList]);
+
+  const otherMasterCategories = useMemo(() => {
+    const activeSet = new Set(activeWebKasirCategories.map(c => c.name.toLowerCase()));
+    return categoryList.filter(name => !activeSet.has(name.toLowerCase()));
+  }, [categoryList, activeWebKasirCategories]);
+
+  useEffect(() => {
+    if (showBulkCatModal) {
+      setOrderedCatList(activeWebKasirCategories.map(c => c.name));
+    }
+  }, [showBulkCatModal, activeWebKasirCategories]);
+
+  const handleRenameCategory = async () => {
+    if (!renameOldCat.trim() || !renameNewCat.trim()) return;
+    setRenamingCat(true);
+    try {
+      const res = await renameCategoryAction(renameOldCat.trim(), renameNewCat.trim());
+      if (!res.success) throw new Error(res.error || 'Gagal rename kategori');
+      notify.admin.success(`Kategori "${renameOldCat}" diubah menjadi "${renameNewCat.trim()}" (${res.updatedProducts} produk diperbarui)`);
+      setRenameOldCat('');
+      setRenameNewCat('');
+      setTimeout(() => window.location.reload(), 700);
+    } catch (err: any) {
+      notify.admin.error(err?.message || 'Gagal mengubah nama kategori');
+    } finally {
+      setRenamingCat(false);
+    }
+  };
+
+  const handleMoveCatOrder = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= orderedCatList.length) return;
+    setOrderedCatList(prev => {
+      const next = [...prev];
+      const temp = next[index];
+      next[index] = next[targetIdx];
+      next[targetIdx] = temp;
+      return next;
+    });
+  };
+
+  const handleSaveCategoryOrder = async () => {
+    if (orderedCatList.length === 0) return;
+    setSavingCatOrder(true);
+    try {
+      const res = await updateCategoriesOrderAction(orderedCatList);
+      if (!res.success) throw new Error(res.error || 'Gagal menyimpan urutan');
+      notify.admin.success('Urutan kategori Web & Kasir berhasil disimpan!');
+      setCategoryMetaList(prev => {
+        const orderMap = new Map(orderedCatList.map((n, idx) => [n.toLowerCase(), idx + 1]));
+        return prev.map(c => ({ ...c, sort_order: orderMap.get(c.name.toLowerCase()) ?? c.sort_order }));
+      });
+      setShowBulkCatModal(false);
+    } catch (err: any) {
+      notify.admin.error(err?.message || 'Gagal menyimpan urutan kategori');
+    } finally {
+      setSavingCatOrder(false);
+    }
+  };
 
   // Peta produk induk berdasarkan ID
   const parentById = useMemo(() => {
@@ -3486,65 +3597,278 @@ export default function AdminProducts() {
         </div>
       )}
 
-      {/* Modal Pindah Kategori Massal */}
+      {/* Modal Kelola & Pindah Kategori Massal */}
       {showBulkCatModal && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-5">
-            <div className="flex items-center gap-3">
-              <div className="p-3 bg-teal-100 rounded-2xl">
-                <FolderInput size={22} className="text-teal-600" />
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden">
+            {/* Header */}
+            <div className="p-5 pb-3 border-b border-gray-100 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-teal-100 rounded-2xl">
+                  <FolderInput size={20} className="text-teal-600" />
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-gray-900">Kelola &amp; Pindah Kategori</h2>
+                  <p className="text-xs text-gray-500">
+                    {selectedIds.length} produk terpilih · {activeWebKasirCategories.length} kategori aktif di Web &amp; Kasir
+                  </p>
+                </div>
               </div>
-              <div>
-                <h2 className="text-base font-black text-gray-900">Pindah Kategori</h2>
-                <p className="text-xs text-gray-500">{selectedIds.length} produk terpilih akan dipindah</p>
-              </div>
-            </div>
-
-            <div className="p-4 bg-teal-50 border border-teal-200 rounded-2xl text-sm text-teal-800">
-              <p className="font-black mb-1">📂 Pilih Kategori Tujuan</p>
-              <p className="font-normal text-xs">Semua produk yang dipilih akan dipindahkan ke kategori berikut:</p>
-            </div>
-
-            <div className="space-y-3">
-              <label className="text-xs font-black uppercase text-gray-600 mb-1.5 block">Kategori Tujuan</label>
-              <select
-                value={bulkTargetCategory}
-                onChange={e => setBulkTargetCategory(e.target.value)}
-                className="w-full p-3 bg-gray-50 rounded-2xl border border-gray-200 font-bold text-sm outline-none focus:border-teal-400"
-              >
-                <option value="">-- Pilih Kategori --</option>
-                {categoryList.map(cat => (
-                  <option key={cat} value={cat}>{cat}</option>
-                ))}
-              </select>
-              <div className="mt-1">
-                <label className="text-xs font-black uppercase text-gray-600 mb-1.5 block">Atau ketik nama kategori baru</label>
-                <input
-                  type="text"
-                  value={bulkTargetCategory}
-                  onChange={e => setBulkTargetCategory(e.target.value)}
-                  placeholder="Ketik nama kategori..."
-                  className="w-full p-3 bg-gray-50 rounded-2xl border border-gray-200 font-bold text-sm outline-none focus:border-teal-400"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => { setShowBulkCatModal(false); setBulkTargetCategory(''); }}
-                className="flex-1 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-black text-sm rounded-2xl transition-all"
+                onClick={() => { setShowBulkCatModal(false); setBulkTargetCategory(''); setCatModalTab('move'); }}
+                className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Tabs */}
+            <div className="px-5 pt-3 flex gap-1.5 border-b border-gray-100 bg-gray-50/60">
+              <button
+                type="button"
+                onClick={() => setCatModalTab('move')}
+                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors ${
+                  catModalTab === 'move'
+                    ? 'border-teal-600 text-teal-700 bg-white'
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                📂 Pindah Produk
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatModalTab('rename')}
+                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors ${
+                  catModalTab === 'rename'
+                    ? 'border-teal-600 text-teal-700 bg-white'
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                ✏️ Rename Kategori
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatModalTab('order')}
+                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors ${
+                  catModalTab === 'order'
+                    ? 'border-teal-600 text-teal-700 bg-white'
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                ↕️ Urutan Web &amp; Kasir
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-5 overflow-y-auto flex-1 space-y-4">
+              {catModalTab === 'move' && (
+                <>
+                  {activeWebKasirCategories.length > 0 && (
+                    <div>
+                      <label className="text-[11px] font-bold uppercase text-teal-700 mb-2 block">
+                        ✅ Kategori Aktif di Web &amp; Kasir (Klik untuk pilih)
+                      </label>
+                      <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-2.5 bg-teal-50/50 border border-teal-100 rounded-2xl">
+                        {activeWebKasirCategories.map(c => (
+                          <button
+                            key={c.name}
+                            type="button"
+                            onClick={() => setBulkTargetCategory(c.name)}
+                            className={`px-2.5 py-1 rounded-xl text-xs font-bold border transition-all ${
+                              bulkTargetCategory === c.name
+                                ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
+                                : 'bg-white text-gray-700 border-gray-200 hover:border-teal-400'
+                            }`}
+                          >
+                            {c.name} <span className="opacity-70 text-[10px]">({c.count})</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-3">
+                    <div>
+                      <label className="text-xs font-bold text-gray-600 mb-1.5 block">Atau Pilih dari Daftar Lengkap</label>
+                      <select
+                        value={bulkTargetCategory}
+                        onChange={e => setBulkTargetCategory(e.target.value)}
+                        className="w-full p-3 bg-gray-50 rounded-2xl border border-gray-200 font-bold text-xs outline-none focus:border-teal-400"
+                      >
+                        <option value="">-- Pilih Kategori --</option>
+                        {activeWebKasirCategories.length > 0 && (
+                          <optgroup label="✅ Aktif di Web & Kasir">
+                            {activeWebKasirCategories.map(c => (
+                              <option key={`act-${c.name}`} value={c.name}>
+                                {c.name} ({c.count} produk)
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {otherMasterCategories.length > 0 && (
+                          <optgroup label="📁 Kategori Master Lainnya (Unik)">
+                            {otherMasterCategories.map(cat => (
+                              <option key={`oth-${cat}`} value={cat}>{cat}</option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-gray-600 mb-1.5 block">Atau Ketik Nama Kategori Baru</label>
+                      <input
+                        type="text"
+                        value={bulkTargetCategory}
+                        onChange={e => setBulkTargetCategory(e.target.value)}
+                        placeholder="Ketik nama kategori..."
+                        className="w-full p-3 bg-gray-50 rounded-2xl border border-gray-200 font-bold text-xs outline-none focus:border-teal-400"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {catModalTab === 'rename' && (
+                <div className="space-y-3">
+                  <div className="p-3 bg-blue-50 border border-blue-200 rounded-2xl text-xs text-blue-800">
+                    Mengubah nama kategori akan otomatis memperbarui seluruh produk yang memakai kategori tersebut di Web, Kasir, dan Admin.
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-600 mb-1.5 block">Pilih Kategori yang Mau Diubah</label>
+                    <select
+                      value={renameOldCat}
+                      onChange={e => {
+                        setRenameOldCat(e.target.value);
+                        setRenameNewCat(e.target.value);
+                      }}
+                      className="w-full p-3 bg-gray-50 rounded-2xl border border-gray-200 font-bold text-xs outline-none focus:border-blue-400"
+                    >
+                      <option value="">-- Pilih Kategori --</option>
+                      {activeWebKasirCategories.length > 0 && (
+                        <optgroup label="✅ Aktif di Web & Kasir">
+                          {activeWebKasirCategories.map(c => (
+                            <option key={`ren-act-${c.name}`} value={c.name}>
+                              {c.name} ({c.count} produk)
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {otherMasterCategories.length > 0 && (
+                        <optgroup label="📁 Kategori Master Lainnya">
+                          {otherMasterCategories.map(cat => (
+                            <option key={`ren-oth-${cat}`} value={cat}>{cat}</option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-600 mb-1.5 block">Nama Kategori Baru</label>
+                    <input
+                      type="text"
+                      value={renameNewCat}
+                      onChange={e => setRenameNewCat(e.target.value)}
+                      placeholder="Misal: Minuman & Susu"
+                      className="w-full p-3 bg-gray-50 rounded-2xl border border-gray-200 font-bold text-xs outline-none focus:border-blue-400"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {catModalTab === 'order' && (
+                <div className="space-y-3">
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-800">
+                    Geser urutan kategori aktif di bawah ini untuk mengatur posisi tampilannya di <strong>Website</strong> dan <strong>Kasir POS</strong>.
+                  </div>
+                  <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                    {orderedCatList.map((catName, idx) => {
+                      const info = activeWebKasirCategories.find(c => c.name === catName);
+                      return (
+                        <div
+                          key={catName}
+                          className="flex items-center justify-between gap-2 px-3 py-2 bg-gray-50 rounded-xl border border-gray-200"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-6 h-6 rounded-lg bg-teal-100 text-teal-800 text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-gray-800 truncate">{catName}</p>
+                              {info && <p className="text-[10px] text-gray-400">{info.count} produk aktif</p>}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMoveCatOrder(idx, -1)}
+                              className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-600 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-30"
+                              title="Naikkan urutan"
+                            >
+                              <ChevronUp size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === orderedCatList.length - 1}
+                              onClick={() => handleMoveCatOrder(idx, 1)}
+                              className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-600 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-30"
+                              title="Turunkan urutan"
+                            >
+                              <ChevronDown size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {orderedCatList.length === 0 && (
+                      <p className="text-center py-4 text-xs text-gray-400">Belum ada kategori aktif.</p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="p-5 pt-3 border-t border-gray-100 flex items-center gap-2 bg-gray-50/40">
+              <button
+                type="button"
+                onClick={() => { setShowBulkCatModal(false); setBulkTargetCategory(''); setCatModalTab('move'); }}
+                className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl transition-all"
               >
                 Batal
               </button>
-              <button
-                type="button"
-                onClick={handleBulkMoveCategory}
-                disabled={bulkCatSaving || !bulkTargetCategory.trim()}
-                className="flex-1 py-3 bg-teal-600 hover:bg-teal-700 text-white font-black text-sm rounded-2xl transition-all disabled:opacity-60 shadow-lg shadow-teal-500/20"
-              >
-                {bulkCatSaving ? 'Memindahkan...' : `Pindahkan ${selectedIds.length} Produk`}
-              </button>
+              {catModalTab === 'move' && (
+                <button
+                  type="button"
+                  onClick={handleBulkMoveCategory}
+                  disabled={bulkCatSaving || !bulkTargetCategory.trim() || selectedIds.length === 0}
+                  className="flex-1 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl transition-all disabled:opacity-60 shadow-sm"
+                >
+                  {bulkCatSaving ? 'Memindahkan...' : `Pindahkan ${selectedIds.length} Produk`}
+                </button>
+              )}
+              {catModalTab === 'rename' && (
+                <button
+                  type="button"
+                  onClick={handleRenameCategory}
+                  disabled={renamingCat || !renameOldCat.trim() || !renameNewCat.trim()}
+                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all disabled:opacity-60 shadow-sm"
+                >
+                  {renamingCat ? 'Menyimpan...' : 'Simpan Nama Baru'}
+                </button>
+              )}
+              {catModalTab === 'order' && (
+                <button
+                  type="button"
+                  onClick={handleSaveCategoryOrder}
+                  disabled={savingCatOrder || orderedCatList.length === 0}
+                  className="flex-1 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl transition-all disabled:opacity-60 shadow-sm"
+                >
+                  {savingCatOrder ? 'Menyimpan...' : 'Simpan Urutan Web & Kasir'}
+                </button>
+              )}
             </div>
           </div>
         </div>

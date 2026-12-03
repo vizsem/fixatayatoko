@@ -4165,22 +4165,177 @@ export async function bulkMoveCategoryAction(
   newCategory: string
 ): Promise<{ success: boolean; updated: number; error?: string }> {
   await requireAdmin();
-  if (!productIds.length || !newCategory.trim()) {
+  const targetCat = newCategory.trim();
+  if (!productIds.length || !targetCat) {
     return { success: false, updated: 0, error: 'Parameter tidak valid' };
   }
   try {
     const now = new Date().toISOString();
-    const { error } = await supabaseAdmin
+    const { data: prods, error: fetchErr } = await supabaseAdmin
       .from('products')
-      .update({ category: newCategory.trim(), updated_at: now })
+      .select('id, raw_data')
       .in('id', productIds);
-    if (error) return { success: false, updated: 0, error: error.message };
+    if (fetchErr) return { success: false, updated: 0, error: fetchErr.message };
+
+    for (const p of prods || []) {
+      const raw = (p.raw_data && typeof p.raw_data === 'object') ? { ...p.raw_data } : {};
+      raw.Kategori = targetCat;
+      raw.kategori = targetCat;
+      raw.category = targetCat;
+      const { error } = await supabaseAdmin
+        .from('products')
+        .update({ category: targetCat, raw_data: raw, updated_at: now })
+        .eq('id', p.id);
+      if (error) return { success: false, updated: 0, error: error.message };
+    }
+
     revalidatePath('/admin/products');
+    revalidatePath('/cashier');
     revalidatePath('/');
-    return { success: true, updated: productIds.length };
+    return { success: true, updated: (prods || []).length };
   } catch (err: any) {
     console.error('bulkMoveCategoryAction error:', err);
     return { success: false, updated: 0, error: err?.message || 'Gagal pindah kategori' };
+  }
+}
+
+export async function renameCategoryAction(
+  oldName: string,
+  newName: string
+): Promise<{ success: boolean; updatedProducts: number; error?: string }> {
+  await requireAdmin();
+  const fromName = oldName.trim();
+  const toName = newName.trim();
+  if (!fromName || !toName) {
+    return { success: false, updatedProducts: 0, error: 'Nama kategori lama dan baru wajib diisi' };
+  }
+  if (fromName.toLowerCase() === toName.toLowerCase() && fromName === toName) {
+    return { success: false, updatedProducts: 0, error: 'Nama baru sama dengan nama lama' };
+  }
+
+  try {
+    const now = new Date().toISOString();
+    const newSlug = toName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+    // 1. Update di tabel categories
+    const { data: catRows } = await supabaseAdmin
+      .from('categories')
+      .select('id, name, raw_data')
+      .ilike('name', fromName);
+
+    if (catRows && catRows.length > 0) {
+      for (const c of catRows) {
+        const raw = (c.raw_data && typeof c.raw_data === 'object') ? { ...c.raw_data } : {};
+        raw.name = toName;
+        raw.slug = newSlug;
+        raw.updatedAt = now;
+        await supabaseAdmin
+          .from('categories')
+          .update({ name: toName, raw_data: raw, updated_at: now })
+          .eq('id', c.id);
+      }
+    } else {
+      await supabaseAdmin.from('categories').insert({
+        id: `cat_${Date.now()}`,
+        name: toName,
+        raw_data: { name: toName, slug: newSlug, sort_order: 999, show_on_homepage: true, createdAt: now },
+        created_at: now,
+        updated_at: now,
+      });
+    }
+
+    // 2. Update seluruh produk yang memakai kategori lama
+    const { data: allProds, error: prodErr } = await supabaseAdmin
+      .from('products')
+      .select('id, category, raw_data');
+    if (prodErr) return { success: false, updatedProducts: 0, error: prodErr.message };
+
+    const matching = (allProds || []).filter((p: any) => {
+      const c1 = String(p.category || '').trim().toLowerCase();
+      const c2 = String(p.raw_data?.Kategori || p.raw_data?.kategori || p.raw_data?.category || '').trim().toLowerCase();
+      return c1 === fromName.toLowerCase() || c2 === fromName.toLowerCase();
+    });
+
+    for (const p of matching) {
+      const raw = (p.raw_data && typeof p.raw_data === 'object') ? { ...p.raw_data } : {};
+      raw.Kategori = toName;
+      raw.kategori = toName;
+      raw.category = toName;
+      await supabaseAdmin
+        .from('products')
+        .update({ category: toName, raw_data: raw, updated_at: now })
+        .eq('id', p.id);
+    }
+
+    revalidatePath('/admin/products');
+    revalidatePath('/admin/kategori');
+    revalidatePath('/cashier');
+    revalidatePath('/');
+    return { success: true, updatedProducts: matching.length };
+  } catch (err: any) {
+    console.error('renameCategoryAction error:', err);
+    return { success: false, updatedProducts: 0, error: err?.message || 'Gagal mengubah nama kategori' };
+  }
+}
+
+export async function updateCategoriesOrderAction(
+  orderedNames: string[]
+): Promise<{ success: boolean; error?: string }> {
+  await requireAdmin();
+  if (!Array.isArray(orderedNames) || orderedNames.length === 0) {
+    return { success: false, error: 'Daftar urutan kategori kosong' };
+  }
+
+  try {
+    const now = new Date().toISOString();
+    const { data: catRows, error: fetchErr } = await supabaseAdmin
+      .from('categories')
+      .select('id, name, raw_data');
+    if (fetchErr) return { success: false, error: fetchErr.message };
+
+    const byLowerName = new Map<string, any[]>();
+    for (const row of catRows || []) {
+      const key = String(row.name || row.raw_data?.name || '').trim().toLowerCase();
+      if (!key) continue;
+      if (!byLowerName.has(key)) byLowerName.set(key, []);
+      byLowerName.get(key)!.push(row);
+    }
+
+    for (let i = 0; i < orderedNames.length; i++) {
+      const name = String(orderedNames[i] || '').trim();
+      if (!name) continue;
+      const rank = i + 1;
+      const matches = byLowerName.get(name.toLowerCase());
+      if (matches && matches.length > 0) {
+        for (const c of matches) {
+          const raw = (c.raw_data && typeof c.raw_data === 'object') ? { ...c.raw_data } : {};
+          raw.sort_order = rank;
+          raw.updatedAt = now;
+          await supabaseAdmin
+            .from('categories')
+            .update({ raw_data: raw, updated_at: now })
+            .eq('id', c.id);
+        }
+      } else {
+        const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+        await supabaseAdmin.from('categories').insert({
+          id: `cat_${Date.now()}_${i}`,
+          name,
+          raw_data: { name, slug, sort_order: rank, show_on_homepage: true, createdAt: now },
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    }
+
+    revalidatePath('/admin/products');
+    revalidatePath('/admin/kategori');
+    revalidatePath('/cashier');
+    revalidatePath('/');
+    return { success: true };
+  } catch (err: any) {
+    console.error('updateCategoriesOrderAction error:', err);
+    return { success: false, error: err?.message || 'Gagal menyimpan urutan kategori' };
   }
 }
 
