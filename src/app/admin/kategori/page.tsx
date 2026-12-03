@@ -7,7 +7,7 @@ import useAdminAuth from '@/lib/hooks/useAdminAuth';
 import {
   Grid, Plus, Search, Edit, Trash2, Package, ChevronRight, X, Download,
   Layers, Save, Activity, RefreshCw, Zap, CheckCircle2, Sparkles,
-  AlertTriangle, Filter, ExternalLink, HelpCircle, ArrowUp, ArrowDown, Sliders
+  AlertTriangle, Filter, ExternalLink, HelpCircle, ArrowUp, ArrowDown, Sliders, Eye
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import notify from '@/lib/notify';
@@ -43,10 +43,23 @@ type Category = {
   show_on_homepage?: boolean;
 };
 
+type CategoryProductItem = {
+  id: string;
+  name: string;
+  sku: string;
+  price: number;
+  costPrice: number;
+  stock: number;
+  unit: string;
+};
+
 export default function AdminCategories() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [productsByCategory, setProductsByCategory] = useState<Record<string, CategoryProductItem[]>>({});
+  const [detailCategory, setDetailCategory] = useState<Category | null>(null);
+  const [detailSearch, setDetailSearch] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
   const [showModal, setShowModal] = useState(false);
@@ -87,19 +100,21 @@ export default function AdminCategories() {
       setLoading(true);
       const catSnap = await sbGetDocs({ table: 'categories' });
 
-      // Hitung jumlah produk AKTIF per kategori secara efisien
+      // Hitung jumlah produk AKTIF per kategori secara efisien sekaligus simpan daftar ringkas produknya
       const countMap: Record<string, number> = {};
+      const prodMap: Record<string, CategoryProductItem[]> = {};
+      const seenPerKey: Record<string, Set<string>> = {};
       try {
         let from = 0;
         const pageSize = 1000;
         while (true) {
           const { data: prods, error: pErr } = await supabase
             .from('products')
-            .select('category, raw_data, is_active')
+            .select('id, name, sku, price, cost_price, stock, unit, category, raw_data, is_active')
             .eq('is_active', true)
             .range(from, from + pageSize - 1);
           if (pErr || !prods || prods.length === 0) break;
-          for (const p of prods) {
+          for (const p of prods as any[]) {
             const raw = p.raw_data || {};
             const isArchived =
               raw.isActive === false ||
@@ -109,11 +124,32 @@ export default function AdminCategories() {
 
             const c = (p.category || raw.Kategori || raw.kategori || raw.category || '').trim();
             if (c) {
+              const item: CategoryProductItem = {
+                id: p.id,
+                name: String(p.name || raw.Nama || raw.name || '-'),
+                sku: String(p.sku || raw.ID || '-'),
+                price: Number(p.price ?? raw.priceEcer ?? raw.Ecer ?? 0),
+                costPrice: Number(p.cost_price ?? raw.costPrice ?? raw.Modal ?? 0),
+                stock: Number(p.stock ?? raw.stock ?? 0),
+                unit: String(p.unit || raw.Satuan || 'PCS').toUpperCase(),
+              };
+
               const exactKey = c.toLowerCase();
               const cleanKey = cleanCategoryName(c).toLowerCase();
-              countMap[exactKey] = (countMap[exactKey] || 0) + 1;
+
+              const pushToKey = (key: string) => {
+                if (!seenPerKey[key]) seenPerKey[key] = new Set();
+                if (!seenPerKey[key].has(p.id)) {
+                  seenPerKey[key].add(p.id);
+                  countMap[key] = (countMap[key] || 0) + 1;
+                  if (!prodMap[key]) prodMap[key] = [];
+                  prodMap[key].push(item);
+                }
+              };
+
+              pushToKey(exactKey);
               if (cleanKey !== exactKey) {
-                countMap[cleanKey] = (countMap[cleanKey] || 0) + 1;
+                pushToKey(cleanKey);
               }
             }
           }
@@ -157,6 +193,7 @@ export default function AdminCategories() {
         };
       });
 
+      setProductsByCategory(prodMap);
       setCategories(categoryList.sort((a, b) => {
         // Sort by show_on_homepage first (shown first), then sort_order, then productCount, then name
         if (a.show_on_homepage !== b.show_on_homepage) return a.show_on_homepage ? -1 : 1;
@@ -654,6 +691,16 @@ export default function AdminCategories() {
                   </div>
 
                   <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
+                    <button
+                      onClick={() => {
+                        setDetailCategory(cat);
+                        setDetailSearch('');
+                      }}
+                      className="p-2 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-xl transition-all"
+                      title="Lihat Detail & Daftar Produk"
+                    >
+                      <Eye size={16} />
+                    </button>
                     <button
                       onClick={() => {
                         setEditId(cat.id);
@@ -1162,6 +1209,215 @@ export default function AdminCategories() {
           </div>
         </div>
       )}
+
+      {/* DETAIL KATEGORI MODAL */}
+      {detailCategory && (() => {
+        const keyExact = detailCategory.name.toLowerCase();
+        const keyClean = cleanCategoryName(detailCategory.name).toLowerCase();
+        const rawList = productsByCategory[keyExact] || productsByCategory[keyClean] || [];
+        const q = detailSearch.trim().toLowerCase();
+        const filteredItems = q
+          ? rawList.filter(
+              (item) =>
+                item.name.toLowerCase().includes(q) ||
+                item.sku.toLowerCase().includes(q)
+            )
+          : rawList;
+        const totalStock = rawList.reduce((sum, item) => sum + item.stock, 0);
+        const totalAssetModal = rawList.reduce(
+          (sum, item) => sum + Math.max(0, item.stock) * Math.max(0, item.costPrice),
+          0
+        );
+
+        return (
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 bg-slate-950/50 backdrop-blur-sm">
+            <div className="bg-white rounded-3xl w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-100">
+              {/* Header */}
+              <div className="p-5 sm:p-6 border-b border-slate-100 flex items-start justify-between gap-4 bg-slate-50/70">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-2xl shadow-2xs shrink-0">
+                    {detailCategory.icon || '📦'}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
+                        {detailCategory.name}
+                      </h2>
+                      {detailCategory.productCount > 0 ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Aktif di POS &amp; Web
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
+                          Belum Ada Produk Aktif
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Slug: <span className="font-mono text-slate-700">/{detailCategory.slug}</span>
+                      {detailCategory.code ? ` · Kode: ${detailCategory.code}` : ''}
+                      {` · Urutan Beranda: #${detailCategory.sort_order ?? 999}`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailCategory(null)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-5">
+                {/* Ringkasan Metrik */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-500">Produk Aktif</p>
+                    <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-0.5">
+                      {rawList.length}
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-500">Total Stok Unit</p>
+                    <p className="text-lg font-extrabold text-blue-700 tabular-nums mt-0.5">
+                      {totalStock.toLocaleString('id-ID')}
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-500">Nilai Aset Modal</p>
+                    <p className="text-sm sm:text-base font-extrabold text-emerald-700 tabular-nums mt-1">
+                      Rp{totalAssetModal.toLocaleString('id-ID')}
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-500">Fee Shopee / TikTok</p>
+                    <p className="text-sm font-extrabold text-slate-800 tabular-nums mt-1">
+                      {detailCategory.shopeeStarAdmin ?? 9}% / {detailCategory.tiktokKomisi ?? 5.25}%
+                    </p>
+                  </div>
+                </div>
+
+                {detailCategory.description && (
+                  <p className="text-xs text-slate-600 bg-slate-50 border border-slate-100 rounded-2xl p-3.5 leading-relaxed">
+                    {detailCategory.description}
+                  </p>
+                )}
+
+                {/* Search & Daftar Produk */}
+                <div className="space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Daftar Produk dalam Kategori ({filteredItems.length})
+                    </h3>
+                    <div className="relative w-full sm:w-64">
+                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        placeholder="Cari nama atau SKU..."
+                        value={detailSearch}
+                        onChange={(e) => setDetailSearch(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none focus:bg-white focus:border-blue-400"
+                      />
+                    </div>
+                  </div>
+
+                  {filteredItems.length === 0 ? (
+                    <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-100">
+                      <Package size={24} className="mx-auto text-slate-300 mb-2" />
+                      <p className="text-xs font-bold text-slate-500">
+                        {rawList.length === 0
+                          ? 'Belum ada produk aktif di kategori ini.'
+                          : 'Tidak ada produk yang cocok dengan pencarian.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="border border-slate-200/80 rounded-2xl overflow-hidden">
+                      <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                        {filteredItems.map((item) => (
+                          <div
+                            key={item.id}
+                            className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-800 truncate">{item.name}</p>
+                              <p className="text-[11px] text-slate-400 font-medium mt-0.5 tabular-nums">
+                                SKU: {item.sku} · Stok: <span className={item.stock <= 0 ? 'text-rose-600 font-bold' : 'text-slate-600 font-semibold'}>{item.stock} {item.unit}</span>
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-3 shrink-0">
+                              <div className="text-right tabular-nums">
+                                <p className="text-xs font-extrabold text-emerald-700">
+                                  Rp{item.price.toLocaleString('id-ID')}
+                                </p>
+                                <p className="text-[10px] text-slate-400">
+                                  HPP Rp{item.costPrice.toLocaleString('id-ID')}
+                                </p>
+                              </div>
+                              <Link
+                                href={`/admin/products/edit/${item.id}`}
+                                className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-[11px] font-bold transition-colors"
+                              >
+                                Edit
+                              </Link>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="p-4 sm:p-5 border-t border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+                <Link
+                  href={`/kategori/${encodeURIComponent(detailCategory.slug)}`}
+                  target="_blank"
+                  className="px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <ExternalLink size={14} /> Lihat di Website
+                </Link>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cat = detailCategory;
+                      setDetailCategory(null);
+                      setEditId(cat.id);
+                      setFormData({
+                        name: cat.name,
+                        description: cat.description || '',
+                        code: cat.code || '',
+                        icon: cat.icon || '📦',
+                        group: cat.group || 'makanan',
+                        shopeeKat: cat.shopeeKat || 'B',
+                        shopeeStarAdmin: cat.shopeeStarAdmin || 9.0,
+                        tiktokGroup: cat.tiktokGroup || '1',
+                        tiktokKomisi: cat.tiktokKomisi || 5.25,
+                        sort_order: cat.sort_order ?? 999,
+                        show_on_homepage: cat.show_on_homepage !== false,
+                      });
+                      setShowModal(true);
+                    }}
+                    className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Edit size={14} /> Edit Kategori
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailCategory(null)}
+                    className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-colors"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
