@@ -3152,9 +3152,23 @@ export async function batchAddVariantsAction(payload: {
     const parentSku = (parentProduct.sku || parentRaw.ID || parentProduct.id).trim();
 
     // Ambil daftar satuan bertingkat dari induk (PCS, RTG, CTN, dll)
-    const parentUnitsRaw = Array.isArray(parentRaw.units) && parentRaw.units.length > 0
+    let parentUnitsRaw = Array.isArray(parentRaw.units) && parentRaw.units.length > 0
       ? parentRaw.units
       : (Array.isArray((parentProduct as any).units) && (parentProduct as any).units.length > 0 ? (parentProduct as any).units : null);
+
+    // Jika induk berstatus isParentOnly (harga & units dinolkan), warisi satuan + harga dari varian anak pertama
+    const hasPositiveUnitPrice = Array.isArray(parentUnitsRaw) && parentUnitsRaw.some((u: any) => Number(u?.price || 0) > 0);
+    if (!parentUnitsRaw || !hasPositiveUnitPrice) {
+      const { data: siblingRows } = await supabaseAdmin
+        .from('products')
+        .select('raw_data')
+        .or(`parent_id.eq.${parentId},raw_data->>Parent_ID.eq.${parentId},raw_data->>parentId.eq.${parentId}`)
+        .limit(1);
+      const siblingUnits = siblingRows?.[0]?.raw_data?.units;
+      if (Array.isArray(siblingUnits) && siblingUnits.length > 0) {
+        parentUnitsRaw = siblingUnits;
+      }
+    }
 
     const now = new Date().toISOString();
     const rowsToInsert: any[] = [];

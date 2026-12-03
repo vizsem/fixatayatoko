@@ -154,6 +154,21 @@ export default function QuickVariantModal({
       const res = await getProductVariantsAction(product.id);
       if (res.success && res.variants) {
         setVariants(res.variants);
+        if (res.variants.length > 0) {
+          const firstVar = res.variants[0];
+          const vCost = Number(firstVar.costPrice || 0);
+          const vPrice = Number(firstVar.price || 0);
+          if (vCost > 0) {
+            setSingleCostPrice(prev => (prev > 0 ? prev : vCost));
+            setBulkCost(prev => (prev ? prev : String(vCost)));
+          }
+          if (vPrice > 0) {
+            setSingleSellPrice(prev => (prev > 0 ? prev : vPrice));
+            setSingleWholesalePrice(prev => (prev > 0 ? prev : vPrice));
+            setBulkSell(prev => (prev ? prev : String(vPrice)));
+            setBulkWholesale(prev => (prev ? prev : String(vPrice)));
+          }
+        }
       } else if (res.error) {
         notify.admin.error(res.error);
       }
@@ -307,8 +322,9 @@ export default function QuickVariantModal({
     const valueArrays = validOptions.map((o) => o.values);
     const combinations = cartesian(valueArrays);
 
-    const defaultCost = Number(bulkCost) || parentCost;
-    const defaultSell = Number(bulkSell) || parentSell;
+    const fallbackVar = variants[0];
+    const defaultCost = Number(bulkCost) || parentCost || Number(fallbackVar?.costPrice || 0);
+    const defaultSell = Number(bulkSell) || parentSell || Number(fallbackVar?.price || 0);
     const defaultWholesale = Number(bulkWholesale) || defaultSell;
     const defaultStock = Number(bulkStock) || 0;
 
