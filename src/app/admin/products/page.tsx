@@ -1713,6 +1713,20 @@ export default function AdminProducts() {
             )}
             <span>{selectedIds.length > 0 ? `(${selectedIds.length})` : 'Pilih'}</span>
           </button>
+
+          {/* Tombol Kelola Kategori (selalu tersedia untuk Rename & Urutan, atau Pindah jika ada produk dipilih) */}
+          <button
+            type="button"
+            onClick={() => {
+              setCatModalTab(selectedIds.length > 0 ? 'move' : 'rename');
+              setShowBulkCatModal(true);
+            }}
+            className="px-2.5 py-1.5 rounded-xl text-xs font-bold uppercase tracking-tight border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-700 transition-all flex items-center gap-1 shadow-xs active:scale-95"
+            title="Rename kategori, atur urutan web/kasir, atau pindah kategori produk"
+          >
+            <FolderInput size={13} />
+            <span className="hidden sm:inline">Kelola Kategori</span>
+          </button>
         </div>
 
           {/* Bulk Action Button Bar */}
@@ -3664,6 +3678,11 @@ export default function AdminProducts() {
             <div className="p-5 overflow-y-auto flex-1 space-y-4">
               {catModalTab === 'move' && (
                 <>
+                  {selectedIds.length === 0 && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
+                      Belum ada produk yang dicentang. Centang minimal 1 produk di tabel untuk memindahkan produk, atau gunakan tab <strong>Rename Kategori</strong> / <strong>Urutan Web &amp; Kasir</strong>.
+                    </div>
+                  )}
                   {activeWebKasirCategories.length > 0 && (
                     <div>
                       <label className="text-[11px] font-bold uppercase text-teal-700 mb-2 block">

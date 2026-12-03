@@ -7,7 +7,7 @@ import useAdminAuth from '@/lib/hooks/useAdminAuth';
 import {
   Grid, Plus, Search, Edit, Trash2, Package, ChevronRight, X, Download,
   Layers, Save, Activity, RefreshCw, Zap, CheckCircle2, Sparkles,
-  AlertTriangle, Filter, ExternalLink, HelpCircle, ArrowUp, ArrowDown, Sliders, Eye
+  AlertTriangle, Filter, ExternalLink, HelpCircle, ArrowUp, ArrowDown, Sliders, Eye, FolderInput
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import notify from '@/lib/notify';
@@ -18,7 +18,9 @@ import { supabase } from '@/lib/supabase';
 import { sbDeleteDoc, sbGetDocs, sbInsertDoc, sbUpdateDoc } from '@/lib/supabase-helpers';
 import {
   syncMarketplaceCategories,
-  autoClassifyProductsAction
+  autoClassifyProductsAction,
+  bulkMoveCategoryAction,
+  renameCategoryAction
 } from '@/lib/actions/product.actions';
 import { MARKETPLACE_CATEGORIES } from '@/lib/marketplace-categories';
 import { formatProductName, cleanCategoryName } from '@/lib/format';
@@ -60,6 +62,9 @@ export default function AdminCategories() {
   const [productsByCategory, setProductsByCategory] = useState<Record<string, CategoryProductItem[]>>({});
   const [detailCategory, setDetailCategory] = useState<Category | null>(null);
   const [detailSearch, setDetailSearch] = useState('');
+  const [selectedDetailIds, setSelectedDetailIds] = useState<string[]>([]);
+  const [moveTargetCategory, setMoveTargetCategory] = useState('');
+  const [isMovingProducts, setIsMovingProducts] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
   const [showModal, setShowModal] = useState(false);
@@ -290,29 +295,7 @@ export default function AdminCategories() {
         // Cascade update: Perbarui seluruh produk yang menggunakan nama kategori lama agar POS & Beranda langsung selaras
         if (oldName && oldName.toLowerCase() !== newName.toLowerCase()) {
           try {
-            const { data: affectedProducts } = await supabase
-              .from('products')
-              .select('id, category, raw_data')
-              .or(`category.eq.${oldName},category.ilike.${oldName}`);
-
-            if (affectedProducts && affectedProducts.length > 0) {
-              for (const prod of affectedProducts) {
-                const updatedRaw = {
-                  ...(prod.raw_data || {}),
-                  Kategori: newName,
-                  kategori: newName,
-                  category: newName,
-                };
-                await supabase
-                  .from('products')
-                  .update({
-                    category: newName,
-                    raw_data: updatedRaw,
-                    updated_at: new Date().toISOString(),
-                  })
-                  .eq('id', prod.id);
-              }
-            }
+            await renameCategoryAction(oldName, newName);
           } catch (cascadeErr) {
             console.error('Error cascading category rename to products:', cascadeErr);
           }
@@ -1308,9 +1291,30 @@ export default function AdminCategories() {
                 {/* Search & Daftar Produk */}
                 <div className="space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                      Daftar Produk dalam Kategori ({filteredItems.length})
-                    </h3>
+                    <div className="flex items-center gap-2.5">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                        Daftar Produk dalam Kategori ({filteredItems.length})
+                      </h3>
+                      {filteredItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const visibleIds = filteredItems.map((i) => i.id);
+                            const allSelected = visibleIds.every((id) => selectedDetailIds.includes(id));
+                            if (allSelected) {
+                              setSelectedDetailIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+                            } else {
+                              setSelectedDetailIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+                            }
+                          }}
+                          className="text-[11px] font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg transition-colors"
+                        >
+                          {filteredItems.every((i) => selectedDetailIds.includes(i.id))
+                            ? 'Batal Pilih'
+                            : 'Pilih Semua'}
+                        </button>
+                      )}
+                    </div>
                     <div className="relative w-full sm:w-64">
                       <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                       <input
@@ -1322,6 +1326,58 @@ export default function AdminCategories() {
                       />
                     </div>
                   </div>
+
+                  {selectedDetailIds.length > 0 && (
+                    <div className="p-3 bg-teal-50/80 border border-teal-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <span className="text-xs font-bold text-teal-900">
+                        {selectedDetailIds.length} produk dipilih untuk dipindah:
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={moveTargetCategory}
+                          onChange={(e) => setMoveTargetCategory(e.target.value)}
+                          className="px-3 py-1.5 bg-white border border-teal-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-teal-500 min-w-[180px]"
+                        >
+                          <option value="">-- Pilih Kategori Tujuan --</option>
+                          {categories
+                            .filter((c) => c.name.toLowerCase() !== detailCategory.name.toLowerCase())
+                            .map((c) => (
+                              <option key={c.id} value={c.name}>
+                                {c.icon || '📦'} {c.name} ({c.productCount})
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={isMovingProducts || !moveTargetCategory.trim()}
+                          onClick={async () => {
+                            if (!moveTargetCategory.trim() || selectedDetailIds.length === 0) return;
+                            setIsMovingProducts(true);
+                            try {
+                              const res = await bulkMoveCategoryAction(selectedDetailIds, moveTargetCategory.trim());
+                              if (!res.success) {
+                                throw new Error(res.error || 'Gagal memindahkan produk');
+                              }
+                              notify.admin.success(
+                                `${res.updated} produk dipindahkan ke "${moveTargetCategory.trim()}"`
+                              );
+                              setSelectedDetailIds([]);
+                              setMoveTargetCategory('');
+                              await fetchData();
+                            } catch (err: any) {
+                              notify.admin.error(err?.message || 'Gagal memindahkan produk');
+                            } finally {
+                              setIsMovingProducts(false);
+                            }
+                          }}
+                          className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                        >
+                          <FolderInput size={13} />
+                          {isMovingProducts ? 'Memindahkan...' : `Pindahkan (${selectedDetailIds.length})`}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {filteredItems.length === 0 ? (
                     <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-100">
@@ -1335,35 +1391,63 @@ export default function AdminCategories() {
                   ) : (
                     <div className="border border-slate-200/80 rounded-2xl overflow-hidden">
                       <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
-                        {filteredItems.map((item) => (
-                          <div
-                            key={item.id}
-                            className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
-                          >
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-800 truncate">{item.name}</p>
-                              <p className="text-[11px] text-slate-400 font-medium mt-0.5 tabular-nums">
-                                SKU: {item.sku} · Stok: <span className={item.stock <= 0 ? 'text-rose-600 font-bold' : 'text-slate-600 font-semibold'}>{item.stock} {item.unit}</span>
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-3 shrink-0">
-                              <div className="text-right tabular-nums">
-                                <p className="text-xs font-extrabold text-emerald-700">
-                                  Rp{item.price.toLocaleString('id-ID')}
-                                </p>
-                                <p className="text-[10px] text-slate-400">
-                                  HPP Rp{item.costPrice.toLocaleString('id-ID')}
-                                </p>
+                        {filteredItems.map((item) => {
+                          const isChecked = selectedDetailIds.includes(item.id);
+                          return (
+                            <div
+                              key={item.id}
+                              onClick={() =>
+                                setSelectedDetailIds((prev) =>
+                                  prev.includes(item.id)
+                                    ? prev.filter((id) => id !== item.id)
+                                    : [...prev, item.id]
+                                )
+                              }
+                              className={`px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                                isChecked ? 'bg-teal-50/60' : 'hover:bg-slate-50/70'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={() =>
+                                    setSelectedDetailIds((prev) =>
+                                      prev.includes(item.id)
+                                        ? prev.filter((id) => id !== item.id)
+                                        : [...prev, item.id]
+                                    )
+                                  }
+                                  onClick={(e) => e.stopPropagation()}
+                                  aria-label={`Pilih ${item.name}`}
+                                  className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 shrink-0 cursor-pointer"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-800 truncate">{item.name}</p>
+                                  <p className="text-[11px] text-slate-400 font-medium mt-0.5 tabular-nums">
+                                    SKU: {item.sku} · Stok: <span className={item.stock <= 0 ? 'text-rose-600 font-bold' : 'text-slate-600 font-semibold'}>{item.stock} {item.unit}</span>
+                                  </p>
+                                </div>
                               </div>
-                              <Link
-                                href={`/admin/products/edit/${item.id}`}
-                                className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-[11px] font-bold transition-colors"
-                              >
-                                Edit
-                              </Link>
+                              <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                <div className="text-right tabular-nums">
+                                  <p className="text-xs font-extrabold text-emerald-700">
+                                    Rp{item.price.toLocaleString('id-ID')}
+                                  </p>
+                                  <p className="text-[10px] text-slate-400">
+                                    HPP Rp{item.costPrice.toLocaleString('id-ID')}
+                                  </p>
+                                </div>
+                                <Link
+                                  href={`/admin/products/edit/${item.id}`}
+                                  className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-[11px] font-bold transition-colors"
+                                >
+                                  Edit
+                                </Link>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -1407,7 +1491,11 @@ export default function AdminCategories() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDetailCategory(null)}
+                    onClick={() => {
+                      setDetailCategory(null);
+                      setSelectedDetailIds([]);
+                      setMoveTargetCategory('');
+                    }}
                     className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-colors"
                   >
                     Tutup
