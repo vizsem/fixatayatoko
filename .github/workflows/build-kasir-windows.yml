@@ -1,0 +1,54 @@
+name: Build ATAYATOKO Kasir Windows (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'flutter_kasir/**'
+      - '.github/workflows/build-kasir-windows.yml'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: flutter_kasir
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: 'stable'
+
+      - name: Ensure Windows runner files exist
+        run: flutter create --platforms=windows .
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Windows Release
+        run: flutter build windows --release
+
+      - name: Build Installer .exe (Inno Setup)
+        shell: cmd
+        run: |
+          if exist "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" (
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\atayatoko_kasir.iss
+          ) else (
+            echo Inno Setup not found, skipping installer packaging
+          )
+
+      - name: Upload Installer & Portable Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATAYATOKO-Kasir-Windows
+          path: |
+            flutter_kasir/dist/*.exe
+            flutter_kasir/build/windows/x64/runner/Release/
+

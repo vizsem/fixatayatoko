@@ -79,8 +79,11 @@ export type TransaksiKasirResult = {
 /** Batas aman jumlah baris item dalam satu transaksi kasir. */
 const MAKS_ITEM = 200
 
-export async function simpanTransaksiKasir(data: TransaksiKasirInput): Promise<TransaksiKasirResult> {
-  await requireStaff()
+export async function simpanTransaksiKasir(
+  data: TransaksiKasirInput,
+  explicitToken?: string | null
+): Promise<TransaksiKasirResult> {
+  await requireStaff(explicitToken)
   try {
     const orderId = String(data?.orderId || '').trim()
     const items = Array.isArray(data?.items) ? data.items : []
