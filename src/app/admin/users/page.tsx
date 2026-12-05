@@ -11,6 +11,7 @@ type UserData = {
   name?: string | null;
   email?: string | null;
   role: string;
+  hasAuth?: boolean;
   createdAt: Date;
 };
 
@@ -142,11 +143,18 @@ export default function AdminUsers() {
                       </div>
                     </td>
                     <td className="p-3">
-                      <span className={`px-2.5 py-1 rounded-lg text-xs font-bold ${ROLE_COLOR[u.role] || 'bg-gray-100 text-gray-600'}`}>{u.role}</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`px-2.5 py-1 rounded-lg text-xs font-bold ${ROLE_COLOR[u.role] || 'bg-gray-100 text-gray-600'}`}>{u.role}</span>
+                        {u.hasAuth === false && (
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800">
+                            Tanpa Auth
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="p-3 text-xs text-gray-500">{new Date(u.createdAt).toLocaleDateString('id-ID')}</td>
                     <td className="p-3">
-                      <div className="flex gap-1 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="flex gap-1 justify-end opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                         <button onClick={() => openEdit(u)} className="p-1.5 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100"><Edit size={13} /></button>
                         <button onClick={() => setDeleteId(u.id)} className="p-1.5 bg-red-50 text-red-500 rounded-lg hover:bg-red-100"><Trash2 size={13} /></button>
                       </div>
