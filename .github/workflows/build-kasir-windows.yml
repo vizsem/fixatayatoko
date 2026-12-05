@@ -14,6 +14,8 @@ on:
 jobs:
   build-windows:
     runs-on: windows-2022
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: flutter_kasir
@@ -30,8 +32,11 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Ensure Windows runner files exist
-        run: flutter create --platforms=windows .
+      - name: Ensure Windows runner files & store icon exist
+        shell: cmd
+        run: |
+          flutter create --platforms=windows .
+          if exist "assets\app_icon.ico" copy /Y "assets\app_icon.ico" "windows\runner\resources\app_icon.ico"
 
       - name: Install dependencies
         run: flutter pub get

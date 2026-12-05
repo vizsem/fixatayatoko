@@ -1,5 +1,5 @@
 #define MyAppName "ATAYATOKO Kasir"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.3"
 #define MyAppPublisher "ATAYATOKO"
 #define MyAppURL "https://atayatoko.aty0.com"
 #define MyAppExeName "atayatoko_kasir.exe"

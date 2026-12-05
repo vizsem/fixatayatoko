@@ -23,7 +23,7 @@ class AppUpdateInfo {
 class AppUpdaterService {
   AppUpdaterService._();
 
-  static const String currentVersion = '1.0.0';
+  static const String currentVersion = '1.0.3';
   static const String githubLatestReleaseUrl =
       'https://api.github.com/repos/vizsem/fixatayatoko/releases/latest';
 
@@ -120,3 +120,4 @@ class AppUpdaterService {
     }
   }
 }
+

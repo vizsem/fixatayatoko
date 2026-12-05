@@ -381,6 +381,14 @@ class _PosScreenState extends State<PosScreen> {
       ),
     );
     if (res != null) {
+      if (res > 0 && _blockOutOfStock) {
+        final stock = item.product.stockForWarehouse(_selectedWarehouseId);
+        if ((res * item.selectedUnit.contains) > stock) {
+          if (_beepEnabled) WindowsHardwareService.playBeep(success: false);
+          _showSnack('Stok "${item.product.name}" tidak mencukupi (tersedia: $stock)', isError: true);
+          return;
+        }
+      }
       setState(() {
         if (res <= 0) {
           _cart.removeAt(idx);
@@ -1482,8 +1490,14 @@ class _PosScreenState extends State<PosScreen> {
                                               .toList(),
                                           onChanged: (code) {
                                             if (code == null) return;
+                                            final nextUnit = units.firstWhere((u) => u.code == code);
+                                            if (_blockOutOfStock && (item.quantity * nextUnit.contains) > warehouseStock) {
+                                              if (_beepEnabled) WindowsHardwareService.playBeep(success: false);
+                                              _showSnack('Stok "${item.product.name}" tidak mencukupi untuk satuan ${nextUnit.code}', isError: true);
+                                              return;
+                                            }
                                             setState(() {
-                                              item.selectedUnit = units.firstWhere((u) => u.code == code);
+                                              item.selectedUnit = nextUnit;
                                             });
                                           },
                                         ),
@@ -1531,7 +1545,15 @@ class _PosScreenState extends State<PosScreen> {
                                         ),
                                         IconButton(
                                           icon: const Icon(Icons.add_circle_outline, size: 20),
-                                          onPressed: () => setState(() => item.quantity += 1),
+                                          onPressed: () {
+                                            final nextQty = item.quantity + 1;
+                                            if (_blockOutOfStock && (nextQty * item.selectedUnit.contains) > warehouseStock) {
+                                              if (_beepEnabled) WindowsHardwareService.playBeep(success: false);
+                                              _showSnack('Stok "${item.product.name}" tidak mencukupi (tersedia: $warehouseStock)', isError: true);
+                                              return;
+                                            }
+                                            setState(() => item.quantity = nextQty);
+                                          },
                                         ),
                                       ],
                                     ),
