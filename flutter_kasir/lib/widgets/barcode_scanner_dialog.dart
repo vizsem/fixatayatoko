@@ -15,11 +15,9 @@ class BarcodeScannerDialog extends StatefulWidget {
       );
       return null;
     }
-    return Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => const BarcodeScannerDialog(),
-      ),
+    return showDialog<String>(
+      context: context,
+      builder: (_) => const BarcodeScannerDialog(),
     );
   }
 
@@ -41,6 +39,7 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog> {
   }
 
   Future<void> _initCameraPermission() async {
+    setState(() => _checkingPermission = true);
     try {
       var status = await Permission.camera.status;
       if (!status.isGranted) {
@@ -48,9 +47,11 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog> {
       }
       if (!mounted) return;
       if (status.isGranted) {
+        _ctrl?.dispose();
         _ctrl = MobileScannerController(
-          detectionSpeed: DetectionSpeed.normal,
+          detectionSpeed: DetectionSpeed.noDuplicates,
           facing: CameraFacing.back,
+          autoStart: true,
         );
         setState(() {
           _hasPermission = true;
@@ -81,105 +82,154 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF0F172A),
-        foregroundColor: Colors.white,
-        title: const Text('Scan Barcode Produk', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-        actions: [
-          if (_hasPermission && _ctrl != null) ...[
-            IconButton(
-              icon: const Icon(Icons.flash_on),
-              onPressed: () => _ctrl!.toggleTorch(),
-            ),
-            IconButton(
-              icon: const Icon(Icons.cameraswitch),
-              onPressed: () => _ctrl!.switchCamera(),
-            ),
-          ],
-        ],
-      ),
-      body: _checkingPermission
-          ? const Center(child: CircularProgressIndicator(color: Colors.white))
-          : !_hasPermission
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.no_photography_outlined, size: 56, color: Colors.white70),
-                        const SizedBox(height: 14),
-                        const Text(
-                          'Izin Kamera Diperlukan',
-                          style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Aktifkan izin kamera agar aplikasi dapat memindai barcode produk.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white70, fontSize: 13),
-                        ),
-                        const SizedBox(height: 18),
-                        FilledButton.icon(
-                          onPressed: () {
-                            if (_permanentlyDenied) {
-                              openAppSettings();
-                            } else {
-                              _initCameraPermission();
-                            }
-                          },
-                          icon: const Icon(Icons.settings),
-                          label: Text(_permanentlyDenied ? 'Buka Pengaturan HP' : 'Izinkan Kamera'),
-                        ),
-                      ],
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: SizedBox(
+        width: 360,
+        height: 410,
+        child: Column(
+          children: [
+            Container(
+              color: const Color(0xFF0F172A),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.qr_code_scanner, color: Color(0xFF34D399), size: 20),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Scan Barcode Produk',
+                      style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
                     ),
                   ),
-                )
-              : Stack(
-                  children: [
-                    MobileScanner(
-                      controller: _ctrl!,
-                      onDetect: (capture) {
-                        if (_handled) return;
-                        for (final barcode in capture.barcodes) {
-                          final code = barcode.rawValue?.trim();
-                          if (code != null && code.isNotEmpty) {
-                            _handled = true;
-                            Navigator.of(context).pop(code);
-                            break;
-                          }
-                        }
-                      },
+                  if (_hasPermission && _ctrl != null) ...[
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      color: Colors.white,
+                      icon: const Icon(Icons.flash_on, size: 20),
+                      onPressed: () => _ctrl!.toggleTorch(),
                     ),
-                    Center(
-                      child: Container(
-                        width: 260,
-                        height: 140,
-                        decoration: BoxDecoration(
-                          border: Border.all(color: const Color(0xFF34D399), width: 2.5),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                    ),
-                    const Positioned(
-                      left: 16,
-                      right: 16,
-                      bottom: 28,
-                      child: Text(
-                        'Arahkan kamera belakang ke barcode produk',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          shadows: [Shadow(blurRadius: 6, color: Colors.black)],
-                        ),
-                      ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      color: Colors.white,
+                      icon: const Icon(Icons.cameraswitch, size: 20),
+                      onPressed: () => _ctrl!.switchCamera(),
                     ),
                   ],
-                ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    color: Colors.white,
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Container(
+                color: Colors.black,
+                child: _checkingPermission
+                    ? const Center(child: CircularProgressIndicator(color: Colors.white))
+                    : !_hasPermission
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(20),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.no_photography_outlined, size: 46, color: Colors.white70),
+                                  const SizedBox(height: 10),
+                                  const Text(
+                                    'Izin Kamera Diperlukan',
+                                    style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'Aktifkan izin kamera untuk memindai barcode.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  FilledButton.icon(
+                                    onPressed: () {
+                                      if (_permanentlyDenied) {
+                                        openAppSettings();
+                                      } else {
+                                        _initCameraPermission();
+                                      }
+                                    },
+                                    icon: const Icon(Icons.settings, size: 16),
+                                    label: Text(_permanentlyDenied ? 'Buka Pengaturan HP' : 'Izinkan Kamera'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : Stack(
+                            children: [
+                              MobileScanner(
+                                controller: _ctrl!,
+                                errorBuilder: (context, error, child) => Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.error_outline, color: Colors.amberAccent, size: 36),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          'Kamera gagal dibuka (${error.errorCode.name})',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        OutlinedButton(
+                                          onPressed: _initCameraPermission,
+                                          child: const Text('Coba Lagi', style: TextStyle(color: Colors.white)),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                onDetect: (capture) {
+                                  if (_handled) return;
+                                  for (final barcode in capture.barcodes) {
+                                    final code = barcode.rawValue?.trim();
+                                    if (code != null && code.isNotEmpty) {
+                                      _handled = true;
+                                      Navigator.of(context).pop(code);
+                                      break;
+                                    }
+                                  }
+                                },
+                              ),
+                              Center(
+                                child: Container(
+                                  width: 230,
+                                  height: 120,
+                                  decoration: BoxDecoration(
+                                    border: Border.all(color: const Color(0xFF34D399), width: 2.5),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Text(
+                'Arahkan kamera ke barcode barang. Jika gagal, cek Izin Kamera di Pengaturan HP.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

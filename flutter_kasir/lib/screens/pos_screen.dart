@@ -2203,13 +2203,11 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   void _openProductDetail(PosProduct p) {
-    showDialog(
-      context: context,
-      builder: (_) => ProductDetailDialog(
-        product: p,
-        warehouses: _warehouses,
-        onAddUnit: (prod, unit) => _addToCart(prod, unit: unit),
-      ),
+    ProductDetailDialog.show(
+      context,
+      product: p,
+      warehouses: _warehouses,
+      onAddUnit: (prod, unit) => _addToCart(prod, unit: unit),
     );
   }
 

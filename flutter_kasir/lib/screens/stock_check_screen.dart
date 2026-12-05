@@ -64,15 +64,13 @@ class _StockCheckScreenState extends State<StockCheckScreen> {
   }
 
   void _openDetail(PosProduct p) {
-    showDialog(
-      context: context,
-      builder: (_) => ProductDetailDialog(
-        product: p,
-        warehouses: widget.warehouses,
-        onAddUnit: (prod, unit) {
-          widget.onAddToCart?.call(prod, unit);
-        },
-      ),
+    ProductDetailDialog.show(
+      context,
+      product: p,
+      warehouses: widget.warehouses,
+      onAddUnit: (prod, unit) {
+        widget.onAddToCart?.call(prod, unit);
+      },
     );
   }
 
