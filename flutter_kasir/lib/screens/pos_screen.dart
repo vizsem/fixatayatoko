@@ -2103,15 +2103,124 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
-  Widget _buildProductTableView(List<PosProduct> items) {
+  Widget _buildProductTableView(List<PosProduct> items, {bool isMobile = false}) {
     return ListView.separated(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.all(isMobile ? 10 : 12),
       itemCount: items.length,
       separatorBuilder: (_, __) => const SizedBox(height: 6),
       itemBuilder: (_, i) {
         final p = items[i];
         final stock = p.stockForWarehouse(_selectedWarehouseId);
         final otherStock = stock <= 0 ? p.otherWarehousesStock(_selectedWarehouseId) : 0.0;
+
+        if (isMobile) {
+          return InkWell(
+            onTap: () => _addToCart(p),
+            onLongPress: () => _openProductDetail(p),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: p.imageUrl.isNotEmpty
+                        ? Image.network(
+                            p.imageUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                const Icon(Icons.inventory_2_outlined, color: Color(0xFFCBD5E1), size: 22),
+                          )
+                        : const Icon(Icons.inventory_2_outlined, color: Color(0xFFCBD5E1), size: 22),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          p.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, height: 1.2),
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              '${p.sku.isNotEmpty ? p.sku : p.category} · ${p.unit}',
+                              style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                            ),
+                            if (p.hasWholesaleOrTier)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE0F2FE),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Text('Grosir', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: Color(0xFF0369A1))),
+                              ),
+                            Text(
+                              otherStock > 0
+                                  ? 'Gudang lain ${otherStock % 1 == 0 ? otherStock.toInt() : otherStock}'
+                                  : 'Stok ${stock % 1 == 0 ? stock.toInt() : stock}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: otherStock > 0
+                                    ? const Color(0xFF0369A1)
+                                    : (stock <= 0 ? const Color(0xFFDC2626) : const Color(0xFF475569)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        _rp(p.price),
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF059669),
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                        tooltip: 'Detail Produk',
+                        icon: const Icon(Icons.info_outline, size: 18, color: Color(0xFF64748B)),
+                        onPressed: () => _openProductDetail(p),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
         return InkWell(
           onTap: () => _addToCart(p),
           onLongPress: () => _openProductDetail(p),
@@ -2343,7 +2452,7 @@ class _PosScreenState extends State<PosScreen> {
                       child: RefreshIndicator(
                         onRefresh: () => _syncAll(),
                         child: _isTableView
-                            ? _buildProductTableView(filtered)
+                            ? _buildProductTableView(filtered, isMobile: true)
                             : _buildProductGridView(filtered, isMobile: true),
                       ),
                     ),
