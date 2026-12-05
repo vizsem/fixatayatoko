@@ -9,7 +9,10 @@ export async function getUsers() {
   await requireAdmin();
   try {
     const [{ data: dbRows, error }, { data: authList }] = await Promise.all([
-      supabaseAdmin.from('users').select('*').order('created_at', { ascending: false }),
+      supabaseAdmin
+        .from('users')
+        .select('id, full_name, role, created_at')
+        .order('created_at', { ascending: false }),
       supabaseAdmin.auth.admin.listUsers({ perPage: 1000 }),
     ]);
 
@@ -17,31 +20,23 @@ export async function getUsers() {
 
     const authUsers = authList?.users || [];
     const authById = new Map<string, any>();
-    const authByEmail = new Map<string, any>();
     for (const au of authUsers) {
       authById.set(au.id, au);
-      if (au.email) authByEmail.set(au.email.toLowerCase(), au);
     }
 
     const seenIds = new Set<string>();
-    const seenEmails = new Set<string>();
     const merged: any[] = [];
 
     for (const u of dbRows || []) {
-      const raw = u.raw_data || {};
-      const email = String(u.email || raw.email || '').trim();
-      const emailKey = email.toLowerCase();
-      const linkedAuth = authById.get(u.id) || (emailKey ? authByEmail.get(emailKey) : null);
-
+      const linkedAuth = authById.get(u.id);
+      const email = String(linkedAuth?.email || '').trim();
       seenIds.add(u.id);
-      if (linkedAuth?.id) seenIds.add(linkedAuth.id);
-      if (emailKey) seenEmails.add(emailKey);
 
       merged.push({
         id: u.id,
-        name: u.name || raw.name || raw.displayName || linkedAuth?.user_metadata?.full_name || email.split('@')[0] || 'User',
+        name: u.full_name || linkedAuth?.user_metadata?.full_name || email.split('@')[0] || 'User',
         email,
-        role: String(u.role || raw.role || linkedAuth?.app_metadata?.role || 'STAFF').toUpperCase(),
+        role: String(u.role || linkedAuth?.app_metadata?.role || 'STAFF').toUpperCase(),
         hasAuth: Boolean(linkedAuth),
         createdAt: u.created_at ? new Date(u.created_at) : new Date(),
       });
@@ -49,9 +44,8 @@ export async function getUsers() {
 
     // Sertakan akun yang ada di Supabase Auth tetapi belum punya baris di tabel `users`
     for (const au of authUsers) {
+      if (seenIds.has(au.id)) continue;
       const email = String(au.email || '').trim();
-      const emailKey = email.toLowerCase();
-      if (seenIds.has(au.id) || (emailKey && seenEmails.has(emailKey))) continue;
 
       merged.push({
         id: au.id,
@@ -99,15 +93,11 @@ export async function createUser(data: {
     const authId = authData.user.id;
     const now = new Date().toISOString();
 
-    // Bersihkan baris lama dengan email sama (jika ada sisa fallback lama) agar tidak bentrok
-    await supabaseAdmin.from('users').delete().ilike('email', cleanEmail).neq('id', authId);
-
+    // Tabel `public.users` hanya memiliki kolom: id, full_name, avatar_url, wallet_balance, role, created_at, updated_at
     const { error: upsertError } = await supabaseAdmin.from('users').upsert({
       id: authId,
-      name: cleanName,
-      email: cleanEmail,
+      full_name: cleanName,
       role: data.role,
-      raw_data: { name: cleanName, email: cleanEmail, role: data.role, createdAt: now },
       created_at: now,
       updated_at: now,
     });
@@ -147,7 +137,7 @@ export async function updateUser(id: string, data: {
     const cleanEmail = data.email?.trim().toLowerCase();
     const cleanName = data.name?.trim();
 
-    // Sinkronkan password, email, dan role ke Supabase Auth jika ID adalah UUID Auth
+    // Sinkronkan password, email, dan role ke Supabase Auth
     const authPayload: Record<string, any> = {};
     if (cleanEmail) {
       authPayload.email = cleanEmail;
@@ -175,24 +165,14 @@ export async function updateUser(id: string, data: {
 
     const { data: existing } = await supabaseAdmin
       .from('users')
-      .select('raw_data, name, email, role, created_at')
+      .select('full_name, role, created_at')
       .eq('id', id)
       .maybeSingle();
 
-    const mergedRaw = {
-      ...(existing?.raw_data || {}),
-      ...(cleanName ? { name: cleanName } : {}),
-      ...(cleanEmail ? { email: cleanEmail } : {}),
-      ...(data.role ? { role: data.role } : {}),
-      updatedAt: now,
-    };
-
     const { error } = await supabaseAdmin.from('users').upsert({
       id,
-      name: cleanName || existing?.name || cleanEmail || 'User',
-      email: cleanEmail || existing?.email || '',
+      full_name: cleanName || existing?.full_name || cleanEmail || 'User',
       role: data.role || existing?.role || 'STAFF',
-      raw_data: mergedRaw,
       created_at: existing?.created_at || now,
       updated_at: now,
     });
