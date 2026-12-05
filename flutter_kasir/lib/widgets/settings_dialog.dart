@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import '../services/app_updater_service.dart';
+import '../services/bluetooth_printer_service.dart';
 import '../services/local_db.dart';
 import '../services/receipt_printer_service.dart';
 import '../services/windows_hardware_service.dart';
@@ -14,6 +15,7 @@ class HardwareSettingsResult {
   final String storePhone;
   final String storeFooter;
   final String? printerName;
+  final String? btPrinterMac;
   final int paperWidthMm;
   final bool autoPrintReceipt;
   final int receiptCopies;
@@ -35,6 +37,7 @@ class HardwareSettingsResult {
     required this.storePhone,
     required this.storeFooter,
     required this.printerName,
+    this.btPrinterMac,
     required this.paperWidthMm,
     required this.autoPrintReceipt,
     required this.receiptCopies,
@@ -80,6 +83,8 @@ class _SettingsDialogState extends State<SettingsDialog> with SingleTickerProvid
   late final TextEditingController _serverUrlCtrl;
 
   String? _printerName;
+  String? _btPrinterMac;
+  List<BluetoothPrinterDevice> _btPrinters = [];
   int _paperWidthMm = 58;
   bool _autoPrintReceipt = true;
   int _receiptCopies = 1;
@@ -113,7 +118,13 @@ class _SettingsDialogState extends State<SettingsDialog> with SingleTickerProvid
     _serverUrlCtrl = TextEditingController(text: widget.current.serverUrl);
 
     _printerName = widget.current.printerName;
+    _btPrinterMac = widget.current.btPrinterMac;
     _paperWidthMm = widget.current.paperWidthMm;
+    if (Platform.isAndroid || Platform.isIOS) {
+      BluetoothPrinterService.getPairedPrinters().then((list) {
+        if (mounted) setState(() => _btPrinters = list);
+      });
+    }
     _autoPrintReceipt = widget.current.autoPrintReceipt;
     _receiptCopies = widget.current.receiptCopies;
     _showWholesaleSavings = widget.current.showWholesaleSavings;
@@ -334,6 +345,41 @@ class _SettingsDialogState extends State<SettingsDialog> with SingleTickerProvid
                           items: printerItems,
                           onChanged: (v) => setState(() => _printerName = (v == null || v.isEmpty) ? null : v),
                         ),
+                        if (Platform.isAndroid || Platform.isIOS) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  value: _btPrinters.any((b) => b.macAddress == _btPrinterMac) ? _btPrinterMac : '',
+                                  decoration: const InputDecoration(
+                                    labelText: 'Printer Bluetooth Thermal (Android)',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem(value: '', child: Text('Tidak dipilih (Gunakan PDF)')),
+                                    ..._btPrinters.map(
+                                      (b) => DropdownMenuItem(
+                                        value: b.macAddress,
+                                        child: Text('${b.name} (${b.macAddress})'),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: (v) => setState(() => _btPrinterMac = (v == null || v.isEmpty) ? null : v),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Segarkan Bluetooth',
+                                icon: const Icon(Icons.bluetooth_searching),
+                                onPressed: () async {
+                                  final list = await BluetoothPrinterService.getPairedPrinters();
+                                  if (mounted) setState(() => _btPrinters = list);
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         Row(
                           children: [
@@ -386,6 +432,7 @@ class _SettingsDialogState extends State<SettingsDialog> with SingleTickerProvid
                               onPressed: () async {
                                 await ReceiptPrinterService.printReceiptSilent(
                                   printerName: _printerName,
+                                  btPrinterMac: _btPrinterMac,
                                   storeName: _storeNameCtrl.text.trim(),
                                   storeAddress: _storeAddressCtrl.text.trim(),
                                   storePhone: _storePhoneCtrl.text.trim(),
@@ -685,6 +732,7 @@ class _SettingsDialogState extends State<SettingsDialog> with SingleTickerProvid
                     ? 'Terima kasih telah berbelanja!'
                     : _storeFooterCtrl.text.trim(),
                 printerName: _printerName,
+                btPrinterMac: _btPrinterMac,
                 paperWidthMm: _paperWidthMm,
                 autoPrintReceipt: _autoPrintReceipt,
                 receiptCopies: _receiptCopies,

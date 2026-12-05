@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/pos_models.dart';
@@ -247,12 +250,14 @@ class _PoSupplierScreenState extends State<PoSupplierScreen> with SingleTickerPr
     String targetWh = widget.warehouses.any((w) => w.id == po.warehouseId)
         ? po.warehouseId
         : _selectedWarehouseId;
+    XFile? proofPhoto;
     bool saving = false;
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
           title: Text('Terima Barang · ${po.poNumber}'),
           content: SizedBox(
             width: 500,
@@ -280,6 +285,39 @@ class _PoSupplierScreenState extends State<PoSupplierScreen> with SingleTickerPr
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final picker = ImagePicker();
+                                final file = await picker.pickImage(
+                                  source: (Platform.isAndroid || Platform.isIOS)
+                                      ? ImageSource.camera
+                                      : ImageSource.gallery,
+                                  imageQuality: 70,
+                                  maxWidth: 1280,
+                                );
+                                if (file != null) {
+                                  setDlg(() => proofPhoto = file);
+                                }
+                              },
+                        icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                        label: Text(proofPhoto == null ? 'Foto Nota / Surat Jalan' : 'Ganti Foto Nota'),
+                      ),
+                      if (proofPhoto != null) ...[
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Foto siap diunggah',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF059669)),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const Divider(height: 20),
                   const Text('Jumlah Diterima (Satuan Dasar)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
@@ -340,6 +378,14 @@ class _PoSupplierScreenState extends State<PoSupplierScreen> with SingleTickerPr
                           expiryDate: expiryCtrl.text.trim(),
                           receivedItems: receivedItems,
                         );
+                        if (proofPhoto != null) {
+                          final bytes = await proofPhoto!.readAsBytes();
+                          await widget.api.uploadPoProof(
+                            poId: po.id,
+                            fileName: proofPhoto!.name,
+                            imageBase64: base64Encode(bytes),
+                          );
+                        }
                         if (ctx.mounted) Navigator.of(ctx).pop();
                         _showSnack('Barang PO ${po.poNumber} diterima & stok masuk!');
                         await _loadData();

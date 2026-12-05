@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'bluetooth_printer_service.dart';
 
 class ReceiptPrinterService {
   ReceiptPrinterService._();
@@ -297,6 +299,7 @@ class ReceiptPrinterService {
   /// Cetak struk langsung (silent print tanpa popup) jika printer default tersedia.
   static Future<bool> printReceiptSilent({
     required String? printerName,
+    String? btPrinterMac,
     required String storeName,
     String storeAddress = '',
     String storePhone = '',
@@ -317,6 +320,36 @@ class ReceiptPrinterService {
     required DateTime createdAt,
     int paperWidthMm = 58,
   }) async {
+    if ((Platform.isAndroid || Platform.isIOS) && btPrinterMac != null && btPrinterMac.trim().isNotEmpty) {
+      final totalCopies = copies < 1 ? 1 : (copies > 3 ? 3 : copies);
+      bool ok = true;
+      for (var i = 0; i < totalCopies; i++) {
+        final printed = await BluetoothPrinterService.printReceipt(
+          macAddress: btPrinterMac,
+          storeName: storeName,
+          storeAddress: storeAddress,
+          storePhone: storePhone,
+          storeFooter: storeFooter,
+          showWholesaleSavings: showWholesaleSavings,
+          orderId: orderId,
+          cashierEmail: cashierEmail,
+          customerName: customerName,
+          paymentMethod: paymentMethod,
+          items: items,
+          subtotal: subtotal,
+          discountAmount: discountAmount,
+          wholesaleSavings: wholesaleSavings,
+          total: total,
+          payAmount: payAmount,
+          changeAmount: changeAmount,
+          createdAt: createdAt,
+          paperWidthMm: paperWidthMm,
+        );
+        ok = ok && printed;
+      }
+      if (ok) return true;
+    }
+
     final pdfBytes = await buildReceiptPdf(
       storeName: storeName,
       storeAddress: storeAddress,

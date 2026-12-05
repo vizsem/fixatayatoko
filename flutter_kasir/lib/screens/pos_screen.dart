@@ -73,6 +73,7 @@ class _PosScreenState extends State<PosScreen> {
   String _storePhone = '';
   String _storeFooter = 'Terima kasih telah berbelanja!';
   String? _defaultPrinterName;
+  String? _btPrinterMac;
   int _paperWidthMm = 58;
   bool _autoPrintReceipt = true;
   int _receiptCopies = 1;
@@ -136,6 +137,7 @@ class _PosScreenState extends State<PosScreen> {
     _storePhone = prefs.getString('store_phone') ?? '';
     _storeFooter = prefs.getString('store_footer') ?? 'Terima kasih telah berbelanja!';
     _defaultPrinterName = prefs.getString('default_printer');
+    _btPrinterMac = prefs.getString('bt_printer_mac');
     _paperWidthMm = prefs.getInt('paper_width_mm') ?? 58;
     _autoPrintReceipt = prefs.getBool('auto_print_receipt') ?? true;
     _receiptCopies = prefs.getInt('receipt_copies') ?? 1;
@@ -572,6 +574,7 @@ class _PosScreenState extends State<PosScreen> {
       try {
         await ReceiptPrinterService.printReceiptSilent(
           printerName: _defaultPrinterName,
+          btPrinterMac: _btPrinterMac,
           storeName: _storeName,
           storeAddress: _storeAddress,
           storePhone: _storePhone,
@@ -625,6 +628,7 @@ class _PosScreenState extends State<PosScreen> {
     final r = _lastReceipt!;
     await ReceiptPrinterService.printReceiptSilent(
       printerName: _defaultPrinterName,
+      btPrinterMac: _btPrinterMac,
       storeName: _storeName,
       storeAddress: _storeAddress,
       storePhone: _storePhone,
@@ -941,6 +945,7 @@ class _PosScreenState extends State<PosScreen> {
           storePhone: _storePhone,
           storeFooter: _storeFooter,
           printerName: _defaultPrinterName,
+          btPrinterMac: _btPrinterMac,
           paperWidthMm: _paperWidthMm,
           autoPrintReceipt: _autoPrintReceipt,
           receiptCopies: _receiptCopies,
@@ -970,6 +975,11 @@ class _PosScreenState extends State<PosScreen> {
     } else {
       await prefs.remove('default_printer');
     }
+    if (res.btPrinterMac != null) {
+      await prefs.setString('bt_printer_mac', res.btPrinterMac!);
+    } else {
+      await prefs.remove('bt_printer_mac');
+    }
     await prefs.setInt('paper_width_mm', res.paperWidthMm);
     await prefs.setBool('auto_print_receipt', res.autoPrintReceipt);
     await prefs.setInt('receipt_copies', res.receiptCopies);
@@ -996,6 +1006,7 @@ class _PosScreenState extends State<PosScreen> {
         _storePhone = res.storePhone;
         _storeFooter = res.storeFooter;
         _defaultPrinterName = res.printerName;
+        _btPrinterMac = res.btPrinterMac;
         _paperWidthMm = res.paperWidthMm;
         _autoPrintReceipt = res.autoPrintReceipt;
         _receiptCopies = res.receiptCopies;

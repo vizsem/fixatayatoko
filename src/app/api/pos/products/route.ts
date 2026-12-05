@@ -66,6 +66,13 @@ export async function GET(req: Request) {
             }))
           : [];
 
+        const rawStockMap =
+          raw.stockByWarehouse && typeof raw.stockByWarehouse === 'object'
+            ? Object.fromEntries(
+                Object.entries(raw.stockByWarehouse).map(([k, v]) => [String(k), Number(v || 0)])
+              )
+            : { 'gudang-utama': stock };
+
         products.push({
           id: String(p.id),
           name: String(p.name || raw.name || raw.Nama || ''),
@@ -77,9 +84,7 @@ export async function GET(req: Request) {
           wholesalePrice,
           minWholesale,
           stock,
-          stockByWarehouse: raw.stockByWarehouse && typeof raw.stockByWarehouse === 'object'
-            ? raw.stockByWarehouse
-            : { 'gudang-utama': stock },
+          stockByWarehouse: rawStockMap,
           unit,
           units,
           tiers,
@@ -96,7 +101,7 @@ export async function GET(req: Request) {
 
     const [{ data: catRows }, { data: warehouseRows }] = await Promise.all([
       supabaseAdmin.from('categories').select('id, name, raw_data'),
-      supabaseAdmin.from('warehouses').select('id, name, is_active').eq('is_active', true),
+      supabaseAdmin.from('warehouses').select('id, name, is_active, raw_data').order('name', { ascending: true }),
     ]);
 
     const categories = (catRows || [])
@@ -112,10 +117,12 @@ export async function GET(req: Request) {
       .filter((c) => c.name.length > 0)
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
 
-    const warehouses = (warehouseRows || []).map((w: any) => ({
-      id: String(w.id),
-      name: String(w.name || w.id),
-    }));
+    const warehouses = (warehouseRows || [])
+      .filter((w: any) => w.is_active !== false && w.raw_data?.isActive !== false)
+      .map((w: any) => ({
+        id: String(w.id),
+        name: String(w.name || w.raw_data?.name || w.id),
+      }));
 
     return NextResponse.json({
       ok: true,

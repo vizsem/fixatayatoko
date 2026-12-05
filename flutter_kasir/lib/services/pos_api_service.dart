@@ -228,5 +228,29 @@ class PosApiService {
     }
     return data;
   }
+
+  Future<String> uploadPoProof({
+    required String poId,
+    required String fileName,
+    required String imageBase64,
+  }) async {
+    final resp = await http
+        .post(
+          Uri.parse('$_cleanBase/api/pos/purchases/upload-proof'),
+          headers: _headers,
+          body: jsonEncode({
+            'poId': poId,
+            'fileName': fileName,
+            'imageBase64': imageBase64,
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode >= 400 || data['ok'] != true) {
+      throw PosApiException(data['error']?.toString() ?? 'Gagal unggah foto nota', resp.statusCode);
+    }
+    return (data['proofUrl'] ?? '').toString();
+  }
 }
 
