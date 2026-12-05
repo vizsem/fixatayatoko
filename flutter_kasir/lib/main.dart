@@ -1,7 +1,18 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/login_screen.dart';
 import 'screens/pos_screen.dart';
+
+class DesktopScrollBehavior extends MaterialScrollBehavior {
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+      };
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,6 +50,7 @@ class AtayaTokoKasirApp extends StatelessWidget {
     return MaterialApp(
       title: 'ATAYATOKO Kasir',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: DesktopScrollBehavior(),
       theme: ThemeData(
         useMaterial3: true,
         colorSchemeSeed: const Color(0xFF059669),
@@ -55,4 +67,3 @@ class AtayaTokoKasirApp extends StatelessWidget {
     );
   }
 }
-

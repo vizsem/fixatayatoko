@@ -37,6 +37,13 @@ jobs:
       - name: Build Windows Release
         run: flutter build windows --release
 
+      - name: Bundle VC++ Runtime DLLs
+        shell: cmd
+        run: |
+          for %%F in (vcruntime140.dll vcruntime140_1.dll msvcp140.dll) do (
+            if exist "C:\Windows\System32\%%F" copy /Y "C:\Windows\System32\%%F" "build\windows\x64\runner\Release\"
+          )
+
       - name: Build Installer .exe (Inno Setup)
         shell: cmd
         run: |

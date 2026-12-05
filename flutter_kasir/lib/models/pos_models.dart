@@ -71,6 +71,7 @@ class PosProduct {
   final List<ProductUnit> units;
   final List<PriceTier> tiers;
   final String? variantName;
+  final String imageUrl;
 
   const PosProduct({
     required this.id,
@@ -87,6 +88,7 @@ class PosProduct {
     required this.units,
     required this.tiers,
     this.variantName,
+    this.imageUrl = '',
   });
 
   List<ProductUnit> get availableUnits {
@@ -103,6 +105,11 @@ class PosProduct {
     ];
   }
 
+  bool get hasWholesaleOrTier =>
+      wholesalePrice > 0 ||
+      tiers.isNotEmpty ||
+      units.any((u) => u.wholesalePrice > 0 || u.tiers.isNotEmpty);
+
   double stockForWarehouse(String warehouseId) {
     if (stockByWarehouse.containsKey(warehouseId)) {
       return stockByWarehouse[warehouseId] ?? stock;
@@ -110,9 +117,15 @@ class PosProduct {
     return stock;
   }
 
+  double baseUnitPrice(ProductUnit selectedUnit) {
+    return selectedUnit.price > 0 ? selectedUnit.price : price * selectedUnit.contains;
+  }
+
   double resolvePrice(ProductUnit selectedUnit, double qty) {
-    double resolved = selectedUnit.price > 0 ? selectedUnit.price : price * selectedUnit.contains;
-    final activeTiers = selectedUnit.tiers.isNotEmpty ? selectedUnit.tiers : (selectedUnit.contains == 1 ? tiers : <PriceTier>[]);
+    final resolved = baseUnitPrice(selectedUnit);
+    final activeTiers = selectedUnit.tiers.isNotEmpty
+        ? selectedUnit.tiers
+        : (selectedUnit.contains == 1 ? tiers : <PriceTier>[]);
     if (activeTiers.isNotEmpty) {
       final sorted = [...activeTiers]..sort((a, b) => b.minQty.compareTo(a.minQty));
       for (final tier in sorted) {
@@ -122,7 +135,9 @@ class PosProduct {
       }
     }
     final minWh = selectedUnit.minWholesale > 0 ? selectedUnit.minWholesale : minWholesale;
-    final whPrice = selectedUnit.wholesalePrice > 0 ? selectedUnit.wholesalePrice : (selectedUnit.contains == 1 ? wholesalePrice : 0.0);
+    final whPrice = selectedUnit.wholesalePrice > 0
+        ? selectedUnit.wholesalePrice
+        : (selectedUnit.contains == 1 ? wholesalePrice : 0.0);
     if (whPrice > 0 && minWh > 0 && qty >= minWh) {
       return whPrice;
     }
@@ -151,6 +166,7 @@ class PosProduct {
           .map((e) => PriceTier.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
       variantName: json['variantName']?.toString(),
+      imageUrl: (json['imageUrl'] ?? '').toString(),
     );
   }
 
@@ -169,6 +185,7 @@ class PosProduct {
         'units_json': jsonEncode(units.map((u) => u.toJson()).toList()),
         'tiers_json': jsonEncode(tiers.map((t) => t.toJson()).toList()),
         'variant_name': variantName ?? '',
+        'image_url': imageUrl,
       };
 
   factory PosProduct.fromDbRow(Map<String, dynamic> row) {
@@ -190,6 +207,7 @@ class PosProduct {
       units: unitsRaw.map((e) => ProductUnit.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
       tiers: tiersRaw.map((e) => PriceTier.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
       variantName: (row['variant_name'] ?? '').toString().isEmpty ? null : row['variant_name'].toString(),
+      imageUrl: (row['image_url'] ?? '').toString(),
     );
   }
 }
@@ -238,8 +256,31 @@ class CartItem {
     this.quantity = 1,
   });
 
+  double get normalPrice => product.baseUnitPrice(selectedUnit);
   double get unitPrice => product.resolvePrice(selectedUnit, quantity);
   double get lineTotal => unitPrice * quantity;
+  double get wholesaleSavings => ((normalPrice - unitPrice) * quantity).clamp(0, double.infinity);
+}
+
+class HeldOrder {
+  final String id;
+  final String customerName;
+  final double discount;
+  final List<CartItem> items;
+  final DateTime createdAt;
+
+  const HeldOrder({
+    required this.id,
+    required this.customerName,
+    required this.discount,
+    required this.items,
+    required this.createdAt,
+  });
+
+  double get total {
+    final sub = items.fold<double>(0, (s, e) => s + e.lineTotal);
+    return (sub - discount).clamp(0, double.infinity);
+  }
 }
 
 class PendingOrder {
@@ -256,3 +297,30 @@ class PendingOrder {
   });
 }
 
+class ShiftSession {
+  final String id;
+  final String cashierEmail;
+  final DateTime openedAt;
+  final double openingCash;
+
+  const ShiftSession({
+    required this.id,
+    required this.cashierEmail,
+    required this.openedAt,
+    required this.openingCash,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'cashierEmail': cashierEmail,
+        'openedAt': openedAt.toIso8601String(),
+        'openingCash': openingCash,
+      };
+
+  factory ShiftSession.fromJson(Map<String, dynamic> json) => ShiftSession(
+        id: (json['id'] ?? '').toString(),
+        cashierEmail: (json['cashierEmail'] ?? '').toString(),
+        openedAt: DateTime.tryParse((json['openedAt'] ?? '').toString()) ?? DateTime.now(),
+        openingCash: ((json['openingCash'] ?? 0) as num).toDouble(),
+      );
+}

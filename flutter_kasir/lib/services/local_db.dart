@@ -19,7 +19,7 @@ class LocalDb {
     _db = await databaseFactory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onCreate: (db, version) async {
           await db.execute('''
             CREATE TABLE products (
@@ -36,7 +36,8 @@ class LocalDb {
               unit TEXT,
               units_json TEXT,
               tiers_json TEXT,
-              variant_name TEXT
+              variant_name TEXT,
+              image_url TEXT
             )
           ''');
           await db.execute('CREATE INDEX idx_products_barcode ON products(barcode)');
@@ -63,6 +64,13 @@ class LocalDb {
               sync_status TEXT NOT NULL
             )
           ''');
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            try {
+              await db.execute('ALTER TABLE products ADD COLUMN image_url TEXT');
+            } catch (_) {}
+          }
         },
       ),
     );
@@ -167,7 +175,7 @@ class LocalDb {
         .toList();
   }
 
-  Future<List<PendingOrder>> getRecentLocalOrders({int limit = 50}) async {
+  Future<List<PendingOrder>> getRecentLocalOrders({int limit = 100}) async {
     final db = await database;
     final rows = await db.query(
       'orders_queue',
@@ -184,4 +192,3 @@ class LocalDb {
         .toList();
   }
 }
-

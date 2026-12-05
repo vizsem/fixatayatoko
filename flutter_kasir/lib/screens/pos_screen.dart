@@ -1,14 +1,18 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:printing/printing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/pos_models.dart';
 import '../services/local_db.dart';
 import '../services/pos_api_service.dart';
 import '../services/receipt_printer_service.dart';
+import '../services/windows_hardware_service.dart';
+import '../widgets/product_detail_dialog.dart';
+import '../widgets/settings_dialog.dart';
+import '../widgets/shift_dialog.dart';
 import 'login_screen.dart';
 
 class PosScreen extends StatefulWidget {
@@ -32,6 +36,9 @@ class PosScreen extends StatefulWidget {
 class _PosScreenState extends State<PosScreen> {
   late final PosApiService _api;
   final _searchCtrl = TextEditingController();
+  final _catSearchCtrl = TextEditingController();
+  final _customerCtrl = TextEditingController(text: 'Pelanggan Umum');
+  final _discountCtrl = TextEditingController();
   final _searchFocus = FocusNode();
   final _currency = NumberFormat('#,###', 'id_ID');
 
@@ -41,15 +48,30 @@ class _PosScreenState extends State<PosScreen> {
   String _selectedWarehouseId = 'gudang-utama';
   String _selectedCategory = 'SEMUA';
   String _searchQuery = '';
+  String _catQuery = '';
+  bool _isTableView = false;
 
   final List<CartItem> _cart = [];
+  final List<HeldOrder> _heldOrders = [];
+  double _discountAmount = 0;
+
   int _pendingCount = 0;
   bool _isSyncing = false;
   bool _isOnline = true;
   String? _lastSyncAt;
+  Map<String, dynamic>? _lastReceipt;
 
+  // Store & Hardware Settings
+  String _storeName = 'ATAYATOKO';
+  String _storeAddress = '';
+  String _storePhone = '';
   String? _defaultPrinterName;
   int _paperWidthMm = 58;
+  bool _drawerAutoOpen = true;
+  String? _drawerPrinterName;
+  int _drawerPin = 0;
+
+  ShiftSession? _activeShift;
   Timer? _autoSyncTimer;
 
   @override
@@ -64,6 +86,9 @@ class _PosScreenState extends State<PosScreen> {
   void dispose() {
     _autoSyncTimer?.cancel();
     _searchCtrl.dispose();
+    _catSearchCtrl.dispose();
+    _customerCtrl.dispose();
+    _discountCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
   }
@@ -72,9 +97,22 @@ class _PosScreenState extends State<PosScreen> {
 
   Future<void> _initLoad() async {
     final prefs = await SharedPreferences.getInstance();
+    _storeName = prefs.getString('store_name') ?? 'ATAYATOKO';
+    _storeAddress = prefs.getString('store_address') ?? '';
+    _storePhone = prefs.getString('store_phone') ?? '';
     _defaultPrinterName = prefs.getString('default_printer');
     _paperWidthMm = prefs.getInt('paper_width_mm') ?? 58;
+    _drawerAutoOpen = prefs.getBool('drawer_auto_open') ?? true;
+    _drawerPrinterName = prefs.getString('drawer_printer');
+    _drawerPin = prefs.getInt('drawer_pin') ?? 0;
     _selectedWarehouseId = prefs.getString('warehouse_id') ?? 'gudang-utama';
+
+    final shiftRaw = prefs.getString('active_shift_json');
+    if (shiftRaw != null && shiftRaw.isNotEmpty) {
+      try {
+        _activeShift = ShiftSession.fromJson(jsonDecode(shiftRaw) as Map<String, dynamic>);
+      } catch (_) {}
+    }
 
     final localProducts = await LocalDb.instance.getProducts();
     final localCats = await LocalDb.instance.getCategories();
@@ -156,6 +194,29 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
+  Map<String, int> get _categoryCounts {
+    final map = <String, int>{};
+    for (final p in _products) {
+      final key = p.category.toLowerCase();
+      map[key] = (map[key] ?? 0) + 1;
+    }
+    return map;
+  }
+
+  List<PosCategory> get _displayCategories {
+    final counts = _categoryCounts;
+    final list = _categories.where((c) => (counts[c.name.toLowerCase()] ?? 0) > 0).toList();
+    // Tambahkan kategori produk yang belum ada di master categories
+    for (final p in _products) {
+      if (!list.any((c) => c.name.toLowerCase() == p.category.toLowerCase())) {
+        list.add(PosCategory(id: p.category, name: p.category, icon: '📦', sortOrder: 999));
+      }
+    }
+    final q = _catQuery.trim().toLowerCase();
+    if (q.isEmpty) return list;
+    return list.where((c) => c.name.toLowerCase().contains(q)).toList();
+  }
+
   List<PosProduct> get _filteredProducts {
     final q = _searchQuery.trim().toLowerCase();
     return _products.where((p) {
@@ -185,31 +246,175 @@ class _PosScreenState extends State<PosScreen> {
       setState(() => _searchQuery = '');
       _searchFocus.requestFocus();
     } else {
-      SystemSound.play(SystemSoundType.alert);
+      WindowsHardwareService.playBeep(success: false);
     }
   }
 
-  void _addToCart(PosProduct product) {
-    final defaultUnit = product.availableUnits.first;
+  void _addToCart(PosProduct product, {ProductUnit? unit}) {
+    final chosenUnit = unit ?? product.availableUnits.first;
     final idx = _cart.indexWhere(
-      (c) => c.product.id == product.id && c.selectedUnit.code == defaultUnit.code,
+      (c) => c.product.id == product.id && c.selectedUnit.code == chosenUnit.code,
     );
     setState(() {
       if (idx >= 0) {
         _cart[idx].quantity += 1;
       } else {
-        _cart.add(CartItem(product: product, selectedUnit: defaultUnit, quantity: 1));
+        _cart.add(CartItem(product: product, selectedUnit: chosenUnit, quantity: 1));
       }
     });
-    SystemSound.play(SystemSoundType.click);
+    WindowsHardwareService.playBeep(success: true);
   }
 
-  double get _cartTotal => _cart.fold(0, (sum, item) => sum + item.lineTotal);
+  double get _cartSubtotal => _cart.fold(0, (sum, item) => sum + item.lineTotal);
+  double get _cartWholesaleSavings => _cart.fold(0, (sum, item) => sum + item.wholesaleSavings);
+  double get _cartTotal => (_cartSubtotal - _discountAmount).clamp(0, double.infinity);
 
   String _generateOrderId() {
-    final now = DateTime.now();
-    final ms = now.millisecondsSinceEpoch.toString();
+    final ms = DateTime.now().millisecondsSinceEpoch.toString();
     return 'POS-${ms.substring(ms.length - 8)}';
+  }
+
+  Future<void> _triggerCashDrawer({bool manualFeedback = false}) async {
+    final printers = await ReceiptPrinterService.listPrinters();
+    String target = _drawerPrinterName ?? _defaultPrinterName ?? '';
+    if (target.isEmpty && printers.where((p) => p.isDefault).isNotEmpty) {
+      target = printers.firstWhere((p) => p.isDefault).name;
+    }
+    final ok = WindowsHardwareService.openCashDrawer(printerName: target, pin: _drawerPin);
+    if (manualFeedback && mounted) {
+      _showSnack(
+        ok ? 'Laci kasir dibuka ($target)' : 'Gagal buka laci: cek printer di Pengaturan',
+        isError: !ok,
+      );
+    }
+  }
+
+  Future<void> _editCartItemQty(int idx) async {
+    final item = _cart[idx];
+    final ctrl = TextEditingController(
+      text: item.quantity % 1 == 0 ? item.quantity.toInt().toString() : item.quantity.toString(),
+    );
+    final res = await showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Ubah Jumlah (${item.selectedUnit.code})'),
+        content: SizedBox(
+          width: 300,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onSubmitted: (v) {
+              final parsed = double.tryParse(v.replaceAll(',', '.'));
+              if (parsed != null) Navigator.of(ctx).pop(parsed);
+            },
+            decoration: InputDecoration(
+              labelText: item.product.name,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Batal')),
+          FilledButton(
+            onPressed: () {
+              final parsed = double.tryParse(ctrl.text.replaceAll(',', '.'));
+              Navigator.of(ctx).pop(parsed);
+            },
+            child: const Text('Terapkan'),
+          ),
+        ],
+      ),
+    );
+    if (res != null) {
+      setState(() {
+        if (res <= 0) {
+          _cart.removeAt(idx);
+        } else {
+          _cart[idx].quantity = res;
+        }
+      });
+    }
+  }
+
+  void _holdCurrentCart() {
+    if (_cart.isEmpty) return;
+    final held = HeldOrder(
+      id: 'HLD-${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}',
+      customerName: _customerCtrl.text.trim().isEmpty ? 'Pelanggan Umum' : _customerCtrl.text.trim(),
+      discount: _discountAmount,
+      items: _cart
+          .map((c) => CartItem(product: c.product, selectedUnit: c.selectedUnit, quantity: c.quantity))
+          .toList(),
+      createdAt: DateTime.now(),
+    );
+    setState(() {
+      _heldOrders.add(held);
+      _cart.clear();
+      _discountAmount = 0;
+      _discountCtrl.clear();
+      _customerCtrl.text = 'Pelanggan Umum';
+    });
+    _showSnack('Transaksi diparkir (${held.customerName})');
+    _searchFocus.requestFocus();
+  }
+
+  Future<void> _openHeldOrdersDialog() async {
+    if (_heldOrders.isEmpty) {
+      _showSnack('Tidak ada transaksi yang diparkir');
+      return;
+    }
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Daftar Transaksi Diparkir (Hold)'),
+        content: SizedBox(
+          width: 460,
+          height: 320,
+          child: ListView.separated(
+            itemCount: _heldOrders.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (_, i) {
+              final h = _heldOrders[i];
+              return ListTile(
+                title: Text('${h.customerName} · ${_rp(h.total)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('${h.items.length} item · ${DateFormat('HH:mm').format(h.createdAt)}'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FilledButton(
+                      onPressed: () {
+                        setState(() {
+                          _cart
+                            ..clear()
+                            ..addAll(h.items);
+                          _customerCtrl.text = h.customerName;
+                          _discountAmount = h.discount;
+                          _discountCtrl.text = h.discount > 0 ? h.discount.round().toString() : '';
+                          _heldOrders.removeAt(i);
+                        });
+                        Navigator.of(ctx).pop();
+                      },
+                      child: const Text('Panggil'),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, color: Color(0xFFDC2626)),
+                      onPressed: () {
+                        setState(() => _heldOrders.removeAt(i));
+                        Navigator.of(ctx).pop();
+                      },
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Tutup')),
+        ],
+      ),
+    );
   }
 
   Future<void> _completeOrder({
@@ -236,25 +441,31 @@ class _PosScreenState extends State<PosScreen> {
             })
         .toList();
 
+    final subtotal = _cartSubtotal;
+    final discount = _discountAmount;
+    final savings = _cartWholesaleSavings;
     final total = _cartTotal;
+    final customerName =
+        _customerCtrl.text.trim().isEmpty ? 'Pelanggan Umum' : _customerCtrl.text.trim();
+
     final payload = {
       'orderId': orderId,
       'receiptNo': orderId,
       'items': itemsPayload,
-      'subtotal': total,
+      'subtotal': subtotal,
+      'discount': discount,
       'total': total,
       'paymentMethod': paymentMethod,
       'transactionType': paymentMethod == 'TUNAI' ? 'CASH' : paymentMethod,
       'deliveryMethod': 'AMBIL_SENDIRI',
       'status': 'SELESAI',
-      'customerName': 'Pelanggan Umum',
+      'customerName': customerName,
       'payAmount': payAmount,
       'changeAmount': changeAmount,
       'warehouseId': warehouse.id,
       'warehouseName': warehouse.name,
     };
 
-    // Simpan ke antrean lokal lebih dulu (aman bila listrik/internet putus)
     await LocalDb.instance.enqueueOrder(orderId, payload, status: 'PENDING');
 
     bool syncedNow = false;
@@ -266,15 +477,38 @@ class _PosScreenState extends State<PosScreen> {
       syncedNow = false;
     }
 
-    // Cetak struk otomatis
+    if (paymentMethod.toUpperCase() == 'TUNAI' && _drawerAutoOpen) {
+      await _triggerCashDrawer();
+    }
+
+    _lastReceipt = {
+      'orderId': orderId,
+      'customerName': customerName,
+      'paymentMethod': paymentMethod,
+      'items': itemsPayload,
+      'subtotal': subtotal,
+      'discount': discount,
+      'wholesaleSavings': savings,
+      'total': total,
+      'payAmount': payAmount,
+      'changeAmount': changeAmount,
+      'createdAt': DateTime.now(),
+    };
+
     try {
       await ReceiptPrinterService.printReceiptSilent(
         printerName: _defaultPrinterName,
-        storeName: 'ATAYATOKO',
+        storeName: _storeName,
+        storeAddress: _storeAddress,
+        storePhone: _storePhone,
         orderId: orderId,
         cashierEmail: widget.userEmail,
+        customerName: customerName,
         paymentMethod: paymentMethod,
         items: itemsPayload,
+        subtotal: subtotal,
+        discountAmount: discount,
+        wholesaleSavings: savings,
         total: total,
         payAmount: payAmount,
         changeAmount: changeAmount,
@@ -289,6 +523,9 @@ class _PosScreenState extends State<PosScreen> {
     if (!mounted) return;
     setState(() {
       _cart.clear();
+      _discountAmount = 0;
+      _discountCtrl.clear();
+      _customerCtrl.text = 'Pelanggan Umum';
       _pendingCount = pending.length;
       _isOnline = syncedNow;
     });
@@ -300,6 +537,34 @@ class _PosScreenState extends State<PosScreen> {
       isError: !syncedNow,
     );
     _searchFocus.requestFocus();
+  }
+
+  Future<void> _reprintLastReceipt() async {
+    if (_lastReceipt == null) {
+      _showSnack('Belum ada struk terakhir di sesi ini');
+      return;
+    }
+    final r = _lastReceipt!;
+    await ReceiptPrinterService.printReceiptSilent(
+      printerName: _defaultPrinterName,
+      storeName: _storeName,
+      storeAddress: _storeAddress,
+      storePhone: _storePhone,
+      orderId: r['orderId'].toString(),
+      cashierEmail: widget.userEmail,
+      customerName: r['customerName'].toString(),
+      paymentMethod: r['paymentMethod'].toString(),
+      items: List<Map<String, dynamic>>.from(r['items'] as List),
+      subtotal: (r['subtotal'] as num).toDouble(),
+      discountAmount: (r['discount'] as num).toDouble(),
+      wholesaleSavings: (r['wholesaleSavings'] as num).toDouble(),
+      total: (r['total'] as num).toDouble(),
+      payAmount: (r['payAmount'] as num).toDouble(),
+      changeAmount: (r['changeAmount'] as num).toDouble(),
+      createdAt: r['createdAt'] as DateTime,
+      paperWidthMm: _paperWidthMm,
+    );
+    _showSnack('Mencetak ulang struk ${r['orderId']}');
   }
 
   Future<void> _openCashPaymentDialog() async {
@@ -319,7 +584,7 @@ class _PosScreenState extends State<PosScreen> {
           return AlertDialog(
             title: const Text('Pembayaran Tunai (F8)'),
             content: SizedBox(
-              width: 380,
+              width: 390,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -336,7 +601,12 @@ class _PosScreenState extends State<PosScreen> {
                         const Text('Total Tagihan', style: TextStyle(fontWeight: FontWeight.w600)),
                         Text(
                           _rp(total),
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF047857)),
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF047857),
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ],
                     ),
@@ -388,7 +658,12 @@ class _PosScreenState extends State<PosScreen> {
                       const Text('Kembalian', style: TextStyle(fontWeight: FontWeight.w600)),
                       Text(
                         _rp(change),
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ],
                   ),
@@ -418,6 +693,32 @@ class _PosScreenState extends State<PosScreen> {
         payAmount: payAmount,
         changeAmount: change,
       );
+    }
+  }
+
+  Future<void> _openTransferPaymentDialog() async {
+    if (_cart.isEmpty) {
+      _showSnack('Keranjang masih kosong', isError: true);
+      return;
+    }
+    final total = _cartTotal;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Konfirmasi Pembayaran Transfer'),
+        content: Text('Pastikan transfer sebesar ${_rp(total)} sudah masuk ke rekening toko.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.check),
+            label: const Text('Sudah Masuk & Cetak'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await _completeOrder(paymentMethod: 'TRANSFER', payAmount: total, changeAmount: 0);
     }
   }
 
@@ -509,112 +810,98 @@ class _PosScreenState extends State<PosScreen> {
 
     pollTimer?.cancel();
     if (paid == true) {
-      await _completeOrder(
-        paymentMethod: 'QRIS',
-        payAmount: total,
-        changeAmount: 0,
-      );
+      await _completeOrder(paymentMethod: 'QRIS', payAmount: total, changeAmount: 0);
     }
   }
 
-  Future<void> _openPrinterSettingsDialog() async {
+  Future<void> _openSettingsDialog() async {
     final printers = await ReceiptPrinterService.listPrinters();
     if (!mounted) return;
-    String? tempPrinter = _defaultPrinterName;
-    int tempWidth = _paperWidthMm;
+    final res = await showDialog<HardwareSettingsResult>(
+      context: context,
+      builder: (_) => SettingsDialog(
+        printers: printers,
+        cashierEmail: widget.userEmail,
+        current: HardwareSettingsResult(
+          storeName: _storeName,
+          storeAddress: _storeAddress,
+          storePhone: _storePhone,
+          printerName: _defaultPrinterName,
+          paperWidthMm: _paperWidthMm,
+          drawerAutoOpen: _drawerAutoOpen,
+          drawerPrinterName: _drawerPrinterName,
+          drawerPin: _drawerPin,
+        ),
+      ),
+    );
+    if (res == null) return;
 
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('store_name', res.storeName);
+    await prefs.setString('store_address', res.storeAddress);
+    await prefs.setString('store_phone', res.storePhone);
+    if (res.printerName != null) {
+      await prefs.setString('default_printer', res.printerName!);
+    } else {
+      await prefs.remove('default_printer');
+    }
+    await prefs.setInt('paper_width_mm', res.paperWidthMm);
+    await prefs.setBool('drawer_auto_open', res.drawerAutoOpen);
+    if (res.drawerPrinterName != null) {
+      await prefs.setString('drawer_printer', res.drawerPrinterName!);
+    } else {
+      await prefs.remove('drawer_printer');
+    }
+    await prefs.setInt('drawer_pin', res.drawerPin);
+
+    if (mounted) {
+      setState(() {
+        _storeName = res.storeName;
+        _storeAddress = res.storeAddress;
+        _storePhone = res.storePhone;
+        _defaultPrinterName = res.printerName;
+        _paperWidthMm = res.paperWidthMm;
+        _drawerAutoOpen = res.drawerAutoOpen;
+        _drawerPrinterName = res.drawerPrinterName;
+        _drawerPin = res.drawerPin;
+      });
+      _showSnack('Pengaturan toko, printer & cash drawer disimpan');
+    }
+  }
+
+  Future<void> _openShiftDialog() async {
     await showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Pengaturan Printer Thermal'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DropdownButtonFormField<String>(
-                  value: printers.any((p) => p.name == tempPrinter) ? tempPrinter : '',
-                  decoration: const InputDecoration(
-                    labelText: 'Pilih Printer Windows',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('Default Windows Printer')),
-                    ...printers.map((p) => DropdownMenuItem(value: p.name, child: Text(p.name))),
-                  ],
-                  onChanged: (v) => setDlg(() => tempPrinter = (v == null || v.isEmpty) ? null : v),
-                ),
-                const SizedBox(height: 14),
-                DropdownButtonFormField<int>(
-                  value: tempWidth,
-                  decoration: const InputDecoration(
-                    labelText: 'Ukuran Kertas Thermal',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 58, child: Text('58 mm (Mini Thermal)')),
-                    DropdownMenuItem(value: 80, child: Text('80 mm (Lebar Standar)')),
-                  ],
-                  onChanged: (v) => setDlg(() => tempWidth = v ?? 58),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                await ReceiptPrinterService.printReceiptSilent(
-                  printerName: tempPrinter,
-                  storeName: 'ATAYATOKO',
-                  orderId: 'TEST-PRINT',
-                  cashierEmail: widget.userEmail,
-                  paymentMethod: 'TUNAI',
-                  items: [
-                    {'name': 'Tes Kertas Thermal', 'quantity': 1, 'unit': 'PCS', 'price': 1000},
-                  ],
-                  total: 1000,
-                  payAmount: 1000,
-                  changeAmount: 0,
-                  createdAt: DateTime.now(),
-                  paperWidthMm: tempWidth,
-                );
-              },
-              child: const Text('Tes Print'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final prefs = await SharedPreferences.getInstance();
-                if (tempPrinter != null) {
-                  await prefs.setString('default_printer', tempPrinter!);
-                } else {
-                  await prefs.remove('default_printer');
-                }
-                await prefs.setInt('paper_width_mm', tempWidth);
-                if (mounted) {
-                  setState(() {
-                    _defaultPrinterName = tempPrinter;
-                    _paperWidthMm = tempWidth;
-                  });
-                }
-                if (ctx.mounted) Navigator.of(ctx).pop();
-                _showSnack('Pengaturan printer disimpan');
-              },
-              child: const Text('Simpan'),
-            ),
-          ],
-        ),
+      builder: (_) => ShiftDialog(
+        activeShift: _activeShift,
+        cashierEmail: widget.userEmail,
+        storeName: _storeName,
+        printerName: _defaultPrinterName,
+        paperWidthMm: _paperWidthMm,
+        onOpenShift: (openingCash) async {
+          final session = ShiftSession(
+            id: 'SHF-${DateTime.now().millisecondsSinceEpoch}',
+            cashierEmail: widget.userEmail,
+            openedAt: DateTime.now(),
+            openingCash: openingCash,
+          );
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('active_shift_json', jsonEncode(session.toJson()));
+          if (mounted) setState(() => _activeShift = session);
+          _showSnack('Shift dimulai (Modal awal ${_rp(openingCash)})');
+        },
+        onCloseShift: () async {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove('active_shift_json');
+          if (mounted) setState(() => _activeShift = null);
+          _showSnack('Shift kasir selesai ditutup');
+        },
       ),
     );
   }
 
   Future<void> _openRecentOrdersDialog() async {
-    final localOrders = await LocalDb.instance.getRecentLocalOrders(limit: 40);
+    final localOrders = await LocalDb.instance.getRecentLocalOrders(limit: 50);
     if (!mounted) return;
 
     await showDialog(
@@ -622,8 +909,8 @@ class _PosScreenState extends State<PosScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Riwayat Transaksi Lokal'),
         content: SizedBox(
-          width: 600,
-          height: 420,
+          width: 620,
+          height: 430,
           child: localOrders.isEmpty
               ? const Center(child: Text('Belum ada transaksi di perangkat ini.'))
               : ListView.separated(
@@ -638,18 +925,25 @@ class _PosScreenState extends State<PosScreen> {
                         .toList();
                     return ListTile(
                       title: Text('${o.orderId} · ${_rp(total)}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text('${p['paymentMethod'] ?? 'TUNAI'} · Status Sync: ${o.status}'),
+                      subtitle: Text(
+                        '${p['paymentMethod'] ?? 'TUNAI'} · ${p['customerName'] ?? 'Pelanggan Umum'} · Sync: ${o.status}',
+                      ),
                       trailing: OutlinedButton.icon(
                         icon: const Icon(Icons.print, size: 16),
                         label: const Text('Cetak Ulang'),
                         onPressed: () async {
                           await ReceiptPrinterService.printReceiptSilent(
                             printerName: _defaultPrinterName,
-                            storeName: 'ATAYATOKO',
+                            storeName: _storeName,
+                            storeAddress: _storeAddress,
+                            storePhone: _storePhone,
                             orderId: o.orderId,
                             cashierEmail: widget.userEmail,
+                            customerName: (p['customerName'] ?? 'Pelanggan Umum').toString(),
                             paymentMethod: (p['paymentMethod'] ?? 'TUNAI').toString(),
                             items: items,
+                            subtotal: (p['subtotal'] as num?)?.toDouble() ?? total,
+                            discountAmount: (p['discount'] as num?)?.toDouble() ?? 0,
                             total: total,
                             payAmount: (p['payAmount'] as num?)?.toDouble() ?? total,
                             changeAmount: (p['changeAmount'] as num?)?.toDouble() ?? 0,
@@ -681,6 +975,9 @@ class _PosScreenState extends State<PosScreen> {
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredProducts;
+    final categories = _displayCategories;
+    final catCounts = _categoryCounts;
+
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.f1): () => _searchFocus.requestFocus(),
@@ -688,6 +985,8 @@ class _PosScreenState extends State<PosScreen> {
         const SingleActivator(LogicalKeyboardKey.f5): () => _syncAll(),
         const SingleActivator(LogicalKeyboardKey.f8): _openCashPaymentDialog,
         const SingleActivator(LogicalKeyboardKey.f9): _openQrisPaymentDialog,
+        const SingleActivator(LogicalKeyboardKey.f10): () => _triggerCashDrawer(manualFeedback: true),
+        const SingleActivator(LogicalKeyboardKey.f12): _reprintLastReceipt,
       },
       child: Focus(
         autofocus: true,
@@ -700,10 +999,10 @@ class _PosScreenState extends State<PosScreen> {
               children: [
                 const Icon(Icons.point_of_sale, color: Color(0xFF34D399)),
                 const SizedBox(width: 10),
-                const Text('ATAYATOKO Kasir', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
-                const SizedBox(width: 16),
+                Text('$_storeName Kasir', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                const SizedBox(width: 14),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                   decoration: BoxDecoration(
                     color: _isOnline ? const Color(0xFF065F46) : const Color(0xFF991B1B),
                     borderRadius: BorderRadius.circular(20),
@@ -716,7 +1015,7 @@ class _PosScreenState extends State<PosScreen> {
                 if (_pendingCount > 0) ...[
                   const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                     decoration: BoxDecoration(
                       color: const Color(0xFFD97706),
                       borderRadius: BorderRadius.circular(20),
@@ -745,7 +1044,25 @@ class _PosScreenState extends State<PosScreen> {
                   setState(() => _selectedWarehouseId = v);
                 },
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: _activeShift != null ? const Color(0xFF34D399) : Colors.amberAccent,
+                ),
+                onPressed: _openShiftDialog,
+                icon: const Icon(Icons.schedule, size: 17),
+                label: Text(_activeShift != null ? 'Shift Aktif' : 'Buka Shift'),
+              ),
+              IconButton(
+                tooltip: 'Buka Laci Kasir (F10)',
+                onPressed: () => _triggerCashDrawer(manualFeedback: true),
+                icon: const Icon(Icons.lock_open_outlined),
+              ),
+              IconButton(
+                tooltip: 'Cetak Ulang Struk Terakhir (F12)',
+                onPressed: _reprintLastReceipt,
+                icon: const Icon(Icons.replay_circle_filled_outlined),
+              ),
               IconButton(
                 tooltip: 'Sinkronisasi Data (F5)',
                 onPressed: _isSyncing ? null : () => _syncAll(),
@@ -763,9 +1080,9 @@ class _PosScreenState extends State<PosScreen> {
                 icon: const Icon(Icons.receipt_long),
               ),
               IconButton(
-                tooltip: 'Pengaturan Printer',
-                onPressed: _openPrinterSettingsDialog,
-                icon: const Icon(Icons.print_outlined),
+                tooltip: 'Pengaturan Toko, Printer & Cash Drawer',
+                onPressed: _openSettingsDialog,
+                icon: const Icon(Icons.settings_outlined),
               ),
               IconButton(
                 tooltip: 'Keluar (${widget.userEmail})',
@@ -777,63 +1094,95 @@ class _PosScreenState extends State<PosScreen> {
           ),
           body: Row(
             children: [
-              // Panel Kiri: Pencarian, Kategori, Grid Produk
+              // KOLOM 1: Sidebar Kategori Vertikal
+              Container(
+                width: 196,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(right: BorderSide(color: Color(0xFFE2E8F0))),
+                ),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: TextField(
+                        controller: _catSearchCtrl,
+                        onChanged: (v) => setState(() => _catQuery = v),
+                        decoration: InputDecoration(
+                          hintText: 'Cari kategori...',
+                          prefixIcon: const Icon(Icons.filter_list, size: 16),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        children: [
+                          _categoryTile(
+                            label: 'Semua Produk',
+                            icon: '🛒',
+                            count: _products.length,
+                            selected: _selectedCategory == 'SEMUA',
+                            onTap: () => setState(() => _selectedCategory = 'SEMUA'),
+                          ),
+                          const Divider(height: 10),
+                          ...categories.map((c) => _categoryTile(
+                                label: c.name,
+                                icon: c.icon,
+                                count: catCounts[c.name.toLowerCase()] ?? 0,
+                                selected: _selectedCategory.toLowerCase() == c.name.toLowerCase(),
+                                onTap: () => setState(() => _selectedCategory = c.name),
+                              )),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // KOLOM 2: Pencarian, Switch Grid/Daftar, & Katalog Produk
               Expanded(
-                flex: 7,
                 child: Column(
                   children: [
                     Container(
                       color: Colors.white,
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      child: Row(
                         children: [
-                          TextField(
-                            controller: _searchCtrl,
-                            focusNode: _searchFocus,
-                            onChanged: (v) => setState(() => _searchQuery = v),
-                            onSubmitted: _handleBarcodeOrSearchSubmit,
-                            decoration: InputDecoration(
-                              hintText: 'Scan Barcode atau Cari Produk / SKU (F1 / F2)...',
-                              prefixIcon: const Icon(Icons.qr_code_scanner),
-                              suffixIcon: _searchQuery.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(Icons.clear),
-                                      onPressed: () {
-                                        _searchCtrl.clear();
-                                        setState(() => _searchQuery = '');
-                                      },
-                                    )
-                                  : null,
-                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                              isDense: true,
+                          Expanded(
+                            child: TextField(
+                              controller: _searchCtrl,
+                              focusNode: _searchFocus,
+                              onChanged: (v) => setState(() => _searchQuery = v),
+                              onSubmitted: _handleBarcodeOrSearchSubmit,
+                              decoration: InputDecoration(
+                                hintText: 'Scan Barcode atau Cari Produk / SKU (F1 / F2)...',
+                                prefixIcon: const Icon(Icons.qr_code_scanner),
+                                suffixIcon: _searchQuery.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(Icons.clear),
+                                        onPressed: () {
+                                          _searchCtrl.clear();
+                                          setState(() => _searchQuery = '');
+                                        },
+                                      )
+                                    : null,
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                isDense: true,
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 10),
-                          SizedBox(
-                            height: 36,
-                            child: ListView(
-                              scrollDirection: Axis.horizontal,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: ChoiceChip(
-                                    label: const Text('SEMUA'),
-                                    selected: _selectedCategory == 'SEMUA',
-                                    onSelected: (_) => setState(() => _selectedCategory = 'SEMUA'),
-                                  ),
-                                ),
-                                ..._categories.map(
-                                  (c) => Padding(
-                                    padding: const EdgeInsets.only(right: 8),
-                                    child: ChoiceChip(
-                                      label: Text('${c.icon} ${c.name}'),
-                                      selected: _selectedCategory.toLowerCase() == c.name.toLowerCase(),
-                                      onSelected: (_) => setState(() => _selectedCategory = c.name),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                          const SizedBox(width: 10),
+                          SegmentedButton<bool>(
+                            segments: const [
+                              ButtonSegment(value: false, icon: Icon(Icons.grid_view, size: 16), label: Text('Grid')),
+                              ButtonSegment(value: true, icon: Icon(Icons.view_list, size: 16), label: Text('Daftar')),
+                            ],
+                            selected: {_isTableView},
+                            onSelectionChanged: (s) => setState(() => _isTableView = s.first),
                           ),
                         ],
                       ),
@@ -848,85 +1197,17 @@ class _PosScreenState extends State<PosScreen> {
                                 style: const TextStyle(color: Color(0xFF64748B)),
                               ),
                             )
-                          : GridView.builder(
-                              padding: const EdgeInsets.all(12),
-                              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: 230,
-                                mainAxisSpacing: 10,
-                                crossAxisSpacing: 10,
-                                childAspectRatio: 1.25,
-                              ),
-                              itemCount: filtered.length,
-                              itemBuilder: (_, i) {
-                                final p = filtered[i];
-                                final stock = p.stockForWarehouse(_selectedWarehouseId);
-                                return InkWell(
-                                  onTap: () => _addToCart(p),
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: Container(
-                                    padding: const EdgeInsets.all(12),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              p.category,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.w700),
-                                            ),
-                                            const SizedBox(height: 3),
-                                            Text(
-                                              p.name,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                                            ),
-                                          ],
-                                        ),
-                                        Row(
-                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Text(
-                                              _rp(p.price),
-                                              style: const TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w800,
-                                                color: Color(0xFF059669),
-                                              ),
-                                            ),
-                                            Text(
-                                              'Stok ${stock % 1 == 0 ? stock.toInt() : stock}',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                                color: stock <= 0 ? const Color(0xFFDC2626) : const Color(0xFF475569),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
+                          : _isTableView
+                              ? _buildProductTableView(filtered)
+                              : _buildProductGridView(filtered),
                     ),
                   ],
                 ),
               ),
 
-              // Panel Kanan: Keranjang & Pembayaran
+              // KOLOM 3: Keranjang & Checkout
               Container(
-                width: 400,
+                width: 410,
                 decoration: const BoxDecoration(
                   color: Colors.white,
                   border: Border(left: BorderSide(color: Color(0xFFE2E8F0))),
@@ -934,19 +1215,74 @@ class _PosScreenState extends State<PosScreen> {
                 child: Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Keranjang (${_cart.length} item)',
+                            'Keranjang (${_cart.length})',
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                           ),
+                          const Spacer(),
+                          TextButton.icon(
+                            onPressed: _openHeldOrdersDialog,
+                            icon: const Icon(Icons.pause_circle_outline, size: 16),
+                            label: Text(_heldOrders.isEmpty ? 'Parkir' : 'Parkir (${_heldOrders.length})'),
+                          ),
                           if (_cart.isNotEmpty)
-                            TextButton(
-                              onPressed: () => setState(() => _cart.clear()),
-                              child: const Text('Kosongkan', style: TextStyle(color: Color(0xFFDC2626))),
+                            IconButton(
+                              tooltip: 'Simpan Sementara (Hold)',
+                              onPressed: _holdCurrentCart,
+                              icon: const Icon(Icons.bookmark_add_outlined, color: Color(0xFFD97706)),
                             ),
+                          if (_cart.isNotEmpty)
+                            IconButton(
+                              tooltip: 'Kosongkan Keranjang',
+                              onPressed: () => setState(() {
+                                _cart.clear();
+                                _discountAmount = 0;
+                                _discountCtrl.clear();
+                              }),
+                              icon: const Icon(Icons.delete_sweep_outlined, color: Color(0xFFDC2626)),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: TextField(
+                              controller: _customerCtrl,
+                              decoration: InputDecoration(
+                                labelText: 'Pelanggan',
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller: _discountCtrl,
+                              keyboardType: TextInputType.number,
+                              onChanged: (v) {
+                                setState(() {
+                                  _discountAmount =
+                                      double.tryParse(v.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+                                });
+                              },
+                              decoration: InputDecoration(
+                                labelText: 'Diskon (Rp)',
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -963,10 +1299,12 @@ class _PosScreenState extends State<PosScreen> {
                           : ListView.separated(
                               padding: const EdgeInsets.all(12),
                               itemCount: _cart.length,
-                              separatorBuilder: (_, __) => const Divider(height: 14),
+                              separatorBuilder: (_, __) => const Divider(height: 12),
                               itemBuilder: (_, idx) {
                                 final item = _cart[idx];
                                 final units = item.product.availableUnits;
+                                final warehouseStock = item.product.stockForWarehouse(_selectedWarehouseId);
+                                final overStock = (item.quantity * item.selectedUnit.contains) > warehouseStock;
                                 return Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -978,6 +1316,14 @@ class _PosScreenState extends State<PosScreen> {
                                             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                                           ),
                                         ),
+                                        if (overStock)
+                                          const Padding(
+                                            padding: EdgeInsets.only(right: 4),
+                                            child: Tooltip(
+                                              message: 'Jumlah melebihi stok gudang',
+                                              child: Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFFD97706)),
+                                            ),
+                                          ),
                                         IconButton(
                                           icon: const Icon(Icons.close, size: 16, color: Color(0xFF94A3B8)),
                                           onPressed: () => setState(() => _cart.removeAt(idx)),
@@ -1000,10 +1346,14 @@ class _PosScreenState extends State<PosScreen> {
                                             });
                                           },
                                         ),
-                                        const SizedBox(width: 8),
+                                        const SizedBox(width: 6),
                                         Text(
                                           _rp(item.unitPrice),
-                                          style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: Color(0xFF64748B),
+                                            fontFeatures: [FontFeature.tabularFigures()],
+                                          ),
                                         ),
                                         const Spacer(),
                                         IconButton(
@@ -1018,11 +1368,25 @@ class _PosScreenState extends State<PosScreen> {
                                             });
                                           },
                                         ),
-                                        Text(
-                                          item.quantity % 1 == 0
-                                              ? item.quantity.toInt().toString()
-                                              : item.quantity.toString(),
-                                          style: const TextStyle(fontWeight: FontWeight.w800),
+                                        InkWell(
+                                          onTap: () => _editCartItemQty(idx),
+                                          borderRadius: BorderRadius.circular(6),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFF1F5F9),
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              item.quantity % 1 == 0
+                                                  ? item.quantity.toInt().toString()
+                                                  : item.quantity.toString(),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontFeatures: [FontFeature.tabularFigures()],
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                         IconButton(
                                           icon: const Icon(Icons.add_circle_outline, size: 20),
@@ -1030,12 +1394,29 @@ class _PosScreenState extends State<PosScreen> {
                                         ),
                                       ],
                                     ),
-                                    Align(
-                                      alignment: Alignment.centerRight,
-                                      child: Text(
-                                        _rp(item.lineTotal),
-                                        style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF059669)),
-                                      ),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        if (item.wholesaleSavings > 0)
+                                          Text(
+                                            'Hemat grosir ${_rp(item.wholesaleSavings)}',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF0369A1),
+                                            ),
+                                          )
+                                        else
+                                          const SizedBox.shrink(),
+                                        Text(
+                                          _rp(item.lineTotal),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF059669),
+                                            fontFeatures: [FontFeature.tabularFigures()],
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 );
@@ -1043,7 +1424,7 @@ class _PosScreenState extends State<PosScreen> {
                             ),
                     ),
                     Container(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(14),
                       decoration: const BoxDecoration(
                         color: Color(0xFFF8FAFC),
                         border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
@@ -1053,10 +1434,21 @@ class _PosScreenState extends State<PosScreen> {
                         children: [
                           if (_lastSyncAt != null)
                             Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.only(bottom: 4),
                               child: Text(
                                 'Sync terakhir: ${_lastSyncAt!.substring(0, 19).replaceAll('T', ' ')}',
                                 style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                              ),
+                            ),
+                          if (_cartWholesaleSavings > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Hemat Grosir', style: TextStyle(fontSize: 12, color: Color(0xFF0369A1), fontWeight: FontWeight.w700)),
+                                  Text(_rp(_cartWholesaleSavings), style: const TextStyle(fontSize: 12, color: Color(0xFF0369A1), fontWeight: FontWeight.w800)),
+                                ],
                               ),
                             ),
                           Row(
@@ -1065,7 +1457,12 @@ class _PosScreenState extends State<PosScreen> {
                               const Text('TOTAL', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                               Text(
                                 _rp(_cartTotal),
-                                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF059669)),
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF059669),
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
                               ),
                             ],
                           ),
@@ -1083,7 +1480,17 @@ class _PosScreenState extends State<PosScreen> {
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: SizedBox(
+                                  height: 46,
+                                  child: OutlinedButton(
+                                    onPressed: _cart.isEmpty ? null : _openTransferPaymentDialog,
+                                    child: const Text('Transfer'),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
                               Expanded(
                                 child: SizedBox(
                                   height: 46,
@@ -1107,5 +1514,285 @@ class _PosScreenState extends State<PosScreen> {
       ),
     );
   }
-}
 
+  Widget _categoryTile({
+    required String label,
+    required String icon,
+    required int count,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFFECFDF5) : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? const Color(0xFF059669) : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          children: [
+            Text(icon, style: const TextStyle(fontSize: 14)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? const Color(0xFF047857) : const Color(0xFF334155),
+                ),
+              ),
+            ),
+            Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: selected ? const Color(0xFF047857) : const Color(0xFF94A3B8),
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProductGridView(List<PosProduct> items) {
+    return GridView.builder(
+      padding: const EdgeInsets.all(12),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 235,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 0.96,
+      ),
+      itemCount: items.length,
+      itemBuilder: (_, i) {
+        final p = items[i];
+        final stock = p.stockForWarehouse(_selectedWarehouseId);
+        return InkWell(
+          onTap: () => _addToCart(p),
+          onSecondaryTap: () => _openProductDetail(p),
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Stack(
+                  children: [
+                    Container(
+                      height: 78,
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: p.imageUrl.isNotEmpty
+                          ? Image.network(
+                              p.imageUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  const Icon(Icons.inventory_2_outlined, color: Color(0xFFCBD5E1), size: 30),
+                            )
+                          : const Icon(Icons.inventory_2_outlined, color: Color(0xFFCBD5E1), size: 30),
+                    ),
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: InkWell(
+                        onTap: () => _openProductDetail(p),
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.92),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: const Icon(Icons.info_outline, size: 14, color: Color(0xFF334155)),
+                        ),
+                      ),
+                    ),
+                    if (p.hasWholesaleOrTier)
+                      Positioned(
+                        bottom: 4,
+                        left: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0369A1),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'Grosir',
+                            style: TextStyle(fontSize: 9.5, color: Colors.white, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  p.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.2),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${p.sku.isNotEmpty ? p.sku : p.category} · ${p.unit}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
+                ),
+                const Spacer(),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      _rp(p.price),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF059669),
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    Text(
+                      'Stok ${stock % 1 == 0 ? stock.toInt() : stock}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: stock <= 0 ? const Color(0xFFDC2626) : const Color(0xFF475569),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildProductTableView(List<PosProduct> items) {
+    return ListView.separated(
+      padding: const EdgeInsets.all(12),
+      itemCount: items.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 6),
+      itemBuilder: (_, i) {
+        final p = items[i];
+        final stock = p.stockForWarehouse(_selectedWarehouseId);
+        return InkWell(
+          onTap: () => _addToCart(p),
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 95,
+                  child: Text(
+                    p.sku.isEmpty ? '-' : p.sku,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), fontFamily: 'monospace'),
+                  ),
+                ),
+                Expanded(
+                  flex: 3,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(p.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                      Text(
+                        '${p.category} · ${p.availableUnits.map((u) => u.code).join(', ')}',
+                        style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                      ),
+                    ],
+                  ),
+                ),
+                if (p.hasWholesaleOrTier)
+                  Container(
+                    margin: const EdgeInsets.only(right: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE0F2FE),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text('Grosir', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF0369A1))),
+                  ),
+                SizedBox(
+                  width: 110,
+                  child: Text(
+                    _rp(p.price),
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF059669),
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 72,
+                  child: Text(
+                    'Stok ${stock % 1 == 0 ? stock.toInt() : stock}',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: stock <= 0 ? const Color(0xFFDC2626) : const Color(0xFF475569),
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: 'Detail Produk & Satuan',
+                  icon: const Icon(Icons.info_outline, size: 18, color: Color(0xFF475569)),
+                  onPressed: () => _openProductDetail(p),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _openProductDetail(PosProduct p) {
+    showDialog(
+      context: context,
+      builder: (_) => ProductDetailDialog(
+        product: p,
+        warehouses: _warehouses,
+        onAddUnit: (prod, unit) => _addToCart(prod, unit: unit),
+      ),
+    );
+  }
+}
