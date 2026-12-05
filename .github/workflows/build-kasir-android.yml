@@ -62,15 +62,27 @@ jobs:
                   g.write_text(gt, encoding="utf-8")
           EOF
 
-      - name: Install dependencies
-        run: flutter pub get
+      - name: Install dependencies & analyze Dart
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
 
       - name: Build Android Release APK
         run: flutter build apk --release
+
+      - name: Rename APK for Release
+        run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/ATAYATOKO-Kasir-Android.apk
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ATAYATOKO-Kasir-Android-APK
-          path: flutter_kasir/build/app/outputs/flutter-apk/app-release.apk
+          path: flutter_kasir/build/app/outputs/flutter-apk/ATAYATOKO-Kasir-Android.apk
+
+      - name: Publish Android APK to GitHub Release (Saat Tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: flutter_kasir/build/app/outputs/flutter-apk/ATAYATOKO-Kasir-Android.apk
+          generate_release_notes: true
 

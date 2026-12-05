@@ -443,7 +443,9 @@ class _PoSupplierScreenState extends State<PoSupplierScreen> with SingleTickerPr
                       itemBuilder: (_, i) {
                         final po = _purchases[i];
                         final canReceive = po.status != 'RECEIVED' && po.status != 'CANCELLED';
-                        final sup = _suppliers.where((s) => s.id == po.supplierId).firstOrNull;
+                        final sup = _suppliers
+                            .cast<PosSupplier?>()
+                            .firstWhere((s) => s?.id == po.supplierId, orElse: () => null);
                         return Card(
                           color: Colors.white,
                           elevation: 0,

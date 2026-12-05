@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class AppUpdateInfo {
   final bool hasUpdate;
@@ -61,22 +62,23 @@ class AppUpdaterService {
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     final tag = (data['tag_name'] ?? currentVersion).toString();
     final assets = (data['assets'] as List<dynamic>? ?? []);
-    String? exeUrl;
+    final targetExt = Platform.isAndroid ? '.apk' : '.exe';
+    String? downloadUrl;
     for (final raw in assets) {
       final a = Map<String, dynamic>.from(raw as Map);
       final name = (a['name'] ?? '').toString().toLowerCase();
-      if (name.endsWith('.exe')) {
-        exeUrl = (a['browser_download_url'] ?? '').toString();
+      if (name.endsWith(targetExt)) {
+        downloadUrl = (a['browser_download_url'] ?? '').toString();
         break;
       }
     }
 
-    final isNewer = _compareVersions(tag, currentVersion) > 0 && exeUrl != null && exeUrl.isNotEmpty;
+    final isNewer = _compareVersions(tag, currentVersion) > 0 && downloadUrl != null && downloadUrl.isNotEmpty;
     return AppUpdateInfo(
       hasUpdate: isNewer,
       currentVersion: currentVersion,
       latestVersion: tag,
-      downloadUrl: exeUrl,
+      downloadUrl: downloadUrl,
       releaseNotes: (data['body'] ?? '').toString(),
     );
   }
@@ -85,6 +87,10 @@ class AppUpdaterService {
     required String downloadUrl,
     void Function(double progress)? onProgress,
   }) async {
+    if (Platform.isAndroid) {
+      await launchUrl(Uri.parse(downloadUrl), mode: LaunchMode.externalApplication);
+      return;
+    }
     final client = http.Client();
     try {
       final req = http.Request('GET', Uri.parse(downloadUrl));
