@@ -27,6 +27,7 @@ import {
   batchAddVariantsAction,
   quickUpdateVariantAction,
   syncVariantUnitsFromParentAction,
+  copyVariantUnitsAndPriceAction,
   deleteProduct,
   type ProductVariantItem,
 } from '@/lib/actions/product.actions';
@@ -114,6 +115,43 @@ export default function QuickVariantModal({
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [syncingUnits, setSyncingUnits] = useState(false);
+
+  // Copy Units & Price from chosen variant state
+  const [selectedVariantIds, setSelectedVariantIds] = useState<string[]>([]);
+  const [sourceVariantId, setSourceVariantId] = useState<string>('');
+  const [copyPriceToo, setCopyPriceToo] = useState<boolean>(false);
+  const [applyingBulkUnits, setApplyingBulkUnits] = useState<boolean>(false);
+
+  const sourceVariant = useMemo(
+    () => variants.find((v) => v.id === sourceVariantId) || null,
+    [variants, sourceVariantId]
+  );
+
+  const handleApplyUnitsFromSource = async () => {
+    if (!sourceVariantId || selectedVariantIds.length === 0) return;
+    setApplyingBulkUnits(true);
+    try {
+      const res = await copyVariantUnitsAndPriceAction({
+        sourceVariantId,
+        targetVariantIds: selectedVariantIds,
+        copyPrice: copyPriceToo,
+      });
+      if (res.success) {
+        notify.admin.success(
+          `Berhasil menerapkan satuan${copyPriceToo ? ' & harga' : ''} ke ${res.updatedCount || selectedVariantIds.length} varian!`
+        );
+        setSelectedVariantIds([]);
+        await loadVariants();
+        onSuccess?.();
+      } else {
+        notify.admin.error(res.error || 'Gagal menerapkan satuan varian');
+      }
+    } catch (err: any) {
+      notify.admin.error(err?.message || 'Gagal menerapkan satuan varian');
+    } finally {
+      setApplyingBulkUnits(false);
+    }
+  };
 
   const parentUnits = useMemo(() => {
     return Array.isArray(product?.units) && product.units.length > 0 ? product.units : [];
@@ -651,11 +689,117 @@ export default function QuickVariantModal({
                   </div>
                 </div>
               ) : (
+                <div className="space-y-3">
+                  {/* Bar Salin Satuan & Harga dari Produk Acuan */}
+                  {variants.length > 1 && (selectedVariantIds.length > 0 || sourceVariantId) && (
+                    <div className="bg-violet-50/90 border border-violet-200 rounded-2xl p-3.5 space-y-2.5">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-black uppercase tracking-wider text-violet-900">
+                            Produk Acuan:
+                          </span>
+                          <select
+                            value={sourceVariantId}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              setSourceVariantId(nextId);
+                              setSelectedVariantIds((prev) => prev.filter((id) => id !== nextId));
+                            }}
+                            className="px-3 py-1.5 bg-white border border-violet-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-violet-500 max-w-xs"
+                          >
+                            <option value="">-- Pilih Varian Acuan --</option>
+                            {variants.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.name} ({v.units && v.units.length > 1 ? `${v.units.length} satuan` : `1 satuan: ${v.unit || 'PCS'}`})
+                              </option>
+                            ))}
+                          </select>
+                          {sourceVariant && (
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {(sourceVariant.units && sourceVariant.units.length > 0
+                                ? sourceVariant.units
+                                : [{ code: sourceVariant.unit || 'PCS', contains: 1 }]
+                              ).map((u: any) => (
+                                <span
+                                  key={u.code}
+                                  className="text-[10px] font-bold bg-white text-violet-700 border border-violet-200 px-1.5 py-0.5 rounded"
+                                >
+                                  {u.code} {Number(u.contains || 1) > 1 ? `(${u.contains})` : ''}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3">
+                          <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={copyPriceToo}
+                              onChange={(e) => setCopyPriceToo(e.target.checked)}
+                              className="w-4 h-4 rounded border-violet-300 text-violet-600 focus:ring-violet-500"
+                            />
+                            <span>Ikut samakan harga (Modal, Jual &amp; Satuan)</span>
+                          </label>
+                          <button
+                            type="button"
+                            disabled={!sourceVariantId || selectedVariantIds.length === 0 || applyingBulkUnits}
+                            onClick={handleApplyUnitsFromSource}
+                            className="px-3.5 py-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white rounded-xl text-xs font-black transition-all inline-flex items-center gap-1.5 shadow-xs"
+                          >
+                            <Copy size={13} />
+                            {applyingBulkUnits
+                              ? 'Menerapkan...'
+                              : `Terapkan ke ${selectedVariantIds.length} Varian`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSourceVariantId('');
+                              setSelectedVariantIds([]);
+                              setCopyPriceToo(false);
+                            }}
+                            className="text-[11px] font-bold text-slate-500 hover:text-slate-700 px-2 py-1"
+                          >
+                            Reset
+                          </button>
+                        </div>
+                      </div>
+                      {!sourceVariantId && (
+                        <p className="text-[11px] text-violet-700 font-medium">
+                          Pilih produk acuan di dropdown atau klik ikon <Copy size={11} className="inline mx-0.5" /> pada baris produk yang satuannya sudah lengkap.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                 <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-100/80 text-slate-600 border-b border-slate-200 font-black uppercase text-[11px] tracking-wider">
+                          <th className="py-3 pl-4 pr-2 w-9">
+                            <input
+                              type="checkbox"
+                              checked={
+                                variants.filter((v) => v.id !== sourceVariantId).length > 0 &&
+                                variants
+                                  .filter((v) => v.id !== sourceVariantId)
+                                  .every((v) => selectedVariantIds.includes(v.id))
+                              }
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedVariantIds(
+                                    variants.filter((v) => v.id !== sourceVariantId).map((v) => v.id)
+                                  );
+                                } else {
+                                  setSelectedVariantIds([]);
+                                }
+                              }}
+                              title="Pilih semua varian target"
+                              className="w-4 h-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500 cursor-pointer"
+                            />
+                          </th>
                           <th className="py-3 px-4">Nama Varian</th>
                           <th className="py-3 px-4">SKU / Barcode</th>
                           <th className="py-3 px-4">Modal (HPP)</th>
@@ -667,18 +811,47 @@ export default function QuickVariantModal({
                       <tbody className="divide-y divide-slate-100 font-medium">
                         {variants.map((v) => {
                           const isEditing = editingId === v.id;
+                          const isSource = sourceVariantId === v.id;
+                          const isSelected = selectedVariantIds.includes(v.id);
 
                           return (
                             <tr
                               key={v.id}
                               className={`hover:bg-slate-50/70 transition-colors ${
-                                isEditing ? 'bg-violet-50/40' : ''
+                                isSource
+                                  ? 'bg-emerald-50/50'
+                                  : isSelected
+                                  ? 'bg-violet-50/40'
+                                  : isEditing
+                                  ? 'bg-violet-50/40'
+                                  : ''
                               }`}
                             >
+                              <td className="py-3 pl-4 pr-2">
+                                <input
+                                  type="checkbox"
+                                  disabled={isSource}
+                                  checked={isSelected}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedVariantIds((prev) => [...prev, v.id]);
+                                    } else {
+                                      setSelectedVariantIds((prev) => prev.filter((id) => id !== v.id));
+                                    }
+                                  }}
+                                  title={isSource ? 'Produk ini sedang menjadi acuan' : 'Pilih sebagai target'}
+                                  className="w-4 h-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500 cursor-pointer disabled:opacity-40"
+                                />
+                              </td>
                               {/* Nama & Satuan */}
                               <td className="py-3 px-4">
-                                <div className="font-black text-slate-800 text-xs">
-                                  {v.name}
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-black text-slate-800 text-xs">{v.name}</span>
+                                  {isSource && (
+                                    <span className="text-[9px] font-black uppercase bg-emerald-600 text-white px-1.5 py-0.5 rounded">
+                                      Acuan
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                   <span className="text-[10px] text-slate-400 font-mono">
@@ -818,6 +991,23 @@ export default function QuickVariantModal({
                                     </>
                                   ) : (
                                     <>
+                                      {variants.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSourceVariantId(v.id);
+                                            setSelectedVariantIds((prev) => prev.filter((id) => id !== v.id));
+                                          }}
+                                          className={`p-1.5 rounded-lg transition-all ${
+                                            isSource
+                                              ? 'bg-emerald-600 text-white'
+                                              : 'hover:bg-emerald-50 text-slate-500 hover:text-emerald-700'
+                                          }`}
+                                          title="Jadikan Acuan Satuan & Harga"
+                                        >
+                                          <Copy size={14} />
+                                        </button>
+                                      )}
                                       <button
                                         onClick={() => startEditVariant(v)}
                                         className="p-1.5 hover:bg-violet-50 text-slate-500 hover:text-violet-600 rounded-lg transition-all"
@@ -852,6 +1042,7 @@ export default function QuickVariantModal({
                       </tbody>
                     </table>
                   </div>
+                </div>
                 </div>
               )}
             </div>

@@ -3889,6 +3889,118 @@ export async function syncVariantUnitsFromParentAction(
 }
 
 /**
+ * Salin struktur satuan (dan opsional harga) dari satu varian acuan ke varian-varian lain yang dipilih.
+ */
+export async function copyVariantUnitsAndPriceAction(params: {
+  sourceVariantId: string;
+  targetVariantIds: string[];
+  copyPrice?: boolean;
+}): Promise<{ success: boolean; updatedCount?: number; error?: string }> {
+  await requireAdmin();
+  try {
+    const sourceId = String(params?.sourceVariantId || '').trim();
+    const targetIds = Array.from(
+      new Set((params?.targetVariantIds || []).map((id) => String(id).trim()).filter((id) => id && id !== sourceId))
+    );
+    const copyPrice = Boolean(params?.copyPrice);
+
+    if (!sourceId) return { success: false, error: 'Produk acuan belum dipilih' };
+    if (targetIds.length === 0) return { success: false, error: 'Pilih minimal 1 varian tujuan' };
+
+    const { data: src, error: srcErr } = await supabaseAdmin
+      .from('products')
+      .select('*')
+      .eq('id', sourceId)
+      .single();
+
+    if (srcErr || !src) {
+      return { success: false, error: 'Produk acuan tidak ditemukan' };
+    }
+
+    const srcRaw = (src.raw_data && typeof src.raw_data === 'object') ? src.raw_data : {};
+    const srcUnit = String(src.unit || srcRaw.Satuan || srcRaw.unit || 'PCS').trim().toUpperCase();
+    const srcCost = Number(src.cost_price ?? srcRaw.Modal ?? srcRaw.costPrice ?? 0);
+    const srcSell = Number(src.price ?? srcRaw.Ecer ?? srcRaw.price ?? 0);
+    const srcWholesale = Number(srcRaw.Grosir ?? srcRaw.wholesalePrice ?? 0);
+    const srcMinWholesale = Number(srcRaw.Min_Grosir ?? srcRaw.minWholesale ?? 0);
+    const srcUnitsRaw = Array.isArray(srcRaw.units) && srcRaw.units.length > 0
+      ? srcRaw.units
+      : [{ code: srcUnit, contains: 1, price: srcSell, costPrice: srcCost }];
+
+    const { data: targets, error: tErr } = await supabaseAdmin
+      .from('products')
+      .select('id, price, cost_price, raw_data')
+      .in('id', targetIds);
+
+    if (tErr) throw tErr;
+    if (!targets || targets.length === 0) {
+      return { success: false, error: 'Varian tujuan tidak ditemukan' };
+    }
+
+    const now = new Date().toISOString();
+    let updatedCount = 0;
+
+    for (const target of targets as any[]) {
+      const targetRaw = (target.raw_data && typeof target.raw_data === 'object') ? target.raw_data : {};
+      const targetSell = Number(target.price ?? targetRaw.Ecer ?? srcSell);
+      const targetCost = Number(target.cost_price ?? targetRaw.Modal ?? srcCost);
+
+      const nextUnits = copyPrice
+        ? JSON.parse(JSON.stringify(srcUnitsRaw))
+        : inheritParentUnits(srcUnitsRaw, srcUnit, targetSell, targetCost, srcSell, srcCost);
+
+      const updatedRaw: Record<string, any> = {
+        ...targetRaw,
+        Satuan: srcUnit,
+        unit: srcUnit,
+        units: nextUnits,
+        updatedAt: now,
+      };
+
+      const updatePayload: Record<string, any> = {
+        unit: srcUnit,
+        raw_data: updatedRaw,
+        updated_at: now,
+      };
+
+      if (copyPrice) {
+        updatedRaw.Ecer = srcSell;
+        updatedRaw.price = srcSell;
+        updatedRaw.Modal = srcCost;
+        updatedRaw.costPrice = srcCost;
+        if (srcWholesale > 0) {
+          updatedRaw.Grosir = srcWholesale;
+          updatedRaw.wholesalePrice = srcWholesale;
+        }
+        if (srcMinWholesale > 0) {
+          updatedRaw.Min_Grosir = srcMinWholesale;
+          updatedRaw.minWholesale = srcMinWholesale;
+        }
+        if (Array.isArray(srcRaw.tiers)) {
+          updatedRaw.tiers = JSON.parse(JSON.stringify(srcRaw.tiers));
+        }
+        updatePayload.price = srcSell;
+        updatePayload.cost_price = srcCost;
+      }
+
+      const { error: uErr } = await supabaseAdmin
+        .from('products')
+        .update(updatePayload)
+        .eq('id', target.id);
+
+      if (!uErr) updatedCount++;
+    }
+
+    revalidatePath('/admin/products');
+    revalidatePath('/cashier');
+    return { success: true, updatedCount };
+  } catch (err: any) {
+    console.error('copyVariantUnitsAndPriceAction error:', err);
+    return { success: false, error: err?.message || 'Gagal menyalin satuan & harga varian' };
+  }
+}
+
+/**
  * Periksa apakah suatu SKU sudah terpakai oleh produk lain di database.
  * Memeriksa kolom products.sku, products.id, serta raw_data->ID dan raw_data->sku.
  */
