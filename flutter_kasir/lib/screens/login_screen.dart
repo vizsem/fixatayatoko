@@ -201,13 +201,15 @@ class _LoginScreenState extends State<LoginScreen> {
                   label: Text(_loading ? 'Menghubungkan...' : 'Masuk ke Kasir'),
                 ),
               ),
-            ],
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
     ),
-  ),
-);
+  );
   }
 }
 
