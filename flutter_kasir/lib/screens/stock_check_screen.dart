@@ -61,6 +61,15 @@ class _StockCheckScreenState extends State<StockCheckScreen> {
     if (code == null || code.isEmpty) return;
     _searchCtrl.text = code;
     setState(() => _query = code);
+    final hasMatch = _products.any((p) => p.matchesSearchQuery(code));
+    if (!hasMatch && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Barcode "$code" tidak ditemukan di katalog lokal.'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
   }
 
   void _openDetail(PosProduct p) {
@@ -79,13 +88,7 @@ class _StockCheckScreenState extends State<StockCheckScreen> {
     final q = _query.trim().toLowerCase();
     final filtered = q.isEmpty
         ? _products.take(50).toList()
-        : _products
-            .where((p) =>
-                p.name.toLowerCase().contains(q) ||
-                p.sku.toLowerCase().contains(q) ||
-                p.barcode.toLowerCase().contains(q))
-            .take(50)
-            .toList();
+        : _products.where((p) => p.matchesSearchQuery(q)).take(50).toList();
 
     final listWidget = filtered.isEmpty
         ? ListView(

@@ -55,9 +55,12 @@ export async function GET(req: Request) {
               price: Number(u.price || 0),
               wholesalePrice: Number(u.wholesalePrice || 0),
               minWholesale: Number(u.minWholesale || 0),
+              barcode: String(u.barcode || u.Barcode || '').trim(),
               tiers: Array.isArray(u.tiers) ? u.tiers : [],
             }))
           : [];
+
+        const unitBarcodeFallback = units.find((u: any) => u.barcode)?.barcode || '';
 
         const tiers = Array.isArray(raw.tiers)
           ? raw.tiers.map((t: any) => ({
@@ -77,7 +80,7 @@ export async function GET(req: Request) {
           id: String(p.id),
           name: String(p.name || raw.name || raw.Nama || ''),
           sku: String(p.sku || raw.sku || ''),
-          barcode: String(p.barcode || raw.barcode || raw.Barcode || p.sku || ''),
+          barcode: String(p.barcode || raw.barcode || raw.Barcode || raw.kode_barcode || unitBarcodeFallback || p.sku || '').trim(),
           category,
           price: basePrice,
           costPrice,

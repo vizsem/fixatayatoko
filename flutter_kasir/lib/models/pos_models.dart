@@ -24,6 +24,7 @@ class ProductUnit {
   final double price;
   final double wholesalePrice;
   final int minWholesale;
+  final String barcode;
   final List<PriceTier> tiers;
 
   const ProductUnit({
@@ -32,6 +33,7 @@ class ProductUnit {
     required this.price,
     this.wholesalePrice = 0,
     this.minWholesale = 0,
+    this.barcode = '',
     this.tiers = const [],
   });
 
@@ -41,6 +43,7 @@ class ProductUnit {
         price: ((json['price'] ?? 0) as num).toDouble(),
         wholesalePrice: ((json['wholesalePrice'] ?? 0) as num).toDouble(),
         minWholesale: ((json['minWholesale'] ?? 0) as num).toInt(),
+        barcode: (json['barcode'] ?? '').toString().trim(),
         tiers: (json['tiers'] as List<dynamic>? ?? [])
             .map((e) => PriceTier.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
@@ -52,6 +55,7 @@ class ProductUnit {
         'price': price,
         'wholesalePrice': wholesalePrice,
         'minWholesale': minWholesale,
+        'barcode': barcode,
         'tiers': tiers.map((t) => t.toJson()).toList(),
       };
 }
@@ -102,9 +106,37 @@ class PosProduct {
         price: price,
         wholesalePrice: wholesalePrice,
         minWholesale: minWholesale,
+        barcode: barcode,
         tiers: tiers,
       )
     ];
+  }
+
+  /// Mencari kecocokan exact pada barcode/SKU utama maupun barcode per-satuan.
+  ({PosProduct product, ProductUnit? unit})? matchBarcodeExact(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return null;
+    if (barcode.trim().toLowerCase() == q || sku.trim().toLowerCase() == q) {
+      return (product: this, unit: null);
+    }
+    for (final u in units) {
+      if (u.barcode.trim().toLowerCase() == q) {
+        return (product: this, unit: u);
+      }
+    }
+    return null;
+  }
+
+  /// Pencarian substring pada nama, SKU, barcode utama, dan barcode per-satuan.
+  bool matchesSearchQuery(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    if (name.toLowerCase().contains(q) ||
+        sku.toLowerCase().contains(q) ||
+        barcode.toLowerCase().contains(q)) {
+      return true;
+    }
+    return units.any((u) => u.barcode.toLowerCase().contains(q));
   }
 
   bool get hasWholesaleOrTier =>

@@ -126,14 +126,20 @@ class _PoSupplierScreenState extends State<PoSupplierScreen> with SingleTickerPr
   Future<void> _scanForPo() async {
     final code = await BarcodeScannerDialog.scan(context);
     if (code == null || code.isEmpty) return;
-    final q = code.toLowerCase();
-    final match = _products.where((p) => p.barcode.toLowerCase() == q || p.sku.toLowerCase() == q).toList();
-    if (match.isNotEmpty) {
-      _addProductToPo(match.first);
+    PosProduct? matched;
+    for (final p in _products) {
+      final m = p.matchBarcodeExact(code);
+      if (m != null) {
+        matched = m.product;
+        break;
+      }
+    }
+    if (matched != null) {
+      _addProductToPo(matched);
     } else {
       _searchCtrl.text = code;
       setState(() => _prodSearch = code);
-      _showSnack('Barcode "$code" tidak ditemukan di katalog lokal', isError: true);
+      _showSnack('Barcode "$code" tidak ditemukan di katalog lokal. Tekan Sinkronkan jika produk baru.', isError: true);
     }
   }
 
@@ -735,13 +741,7 @@ class _PoSupplierScreenState extends State<PoSupplierScreen> with SingleTickerPr
     final q = _prodSearch.trim().toLowerCase();
     final searchResults = q.isEmpty
         ? <PosProduct>[]
-        : _products
-            .where((p) =>
-                p.name.toLowerCase().contains(q) ||
-                p.sku.toLowerCase().contains(q) ||
-                p.barcode.toLowerCase().contains(q))
-            .take(12)
-            .toList();
+        : _products.where((p) => p.matchesSearchQuery(q)).take(12).toList();
     final poTotal = _draftItems.fold<double>(0, (s, e) => s + e.lineTotal);
 
     return SingleChildScrollView(

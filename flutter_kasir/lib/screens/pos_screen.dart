@@ -284,30 +284,44 @@ class _PosScreenState extends State<PosScreen> {
       if (_selectedCategory != 'SEMUA' && p.category.toLowerCase() != _selectedCategory.toLowerCase()) {
         return false;
       }
-      if (q.isEmpty) return true;
-      return p.name.toLowerCase().contains(q) ||
-          p.sku.toLowerCase().contains(q) ||
-          p.barcode.toLowerCase().contains(q);
+      return p.matchesSearchQuery(q);
     }).toList();
   }
 
-  void _handleBarcodeOrSearchSubmit(String value) {
-    final q = value.trim().toLowerCase();
+  void _handleBarcodeOrSearchSubmit(String value, {bool fromScanner = false}) {
+    final rawCode = value.trim();
+    final q = rawCode.toLowerCase();
     if (q.isEmpty) return;
 
-    final exact = _products.where((p) => p.barcode.toLowerCase() == q || p.sku.toLowerCase() == q).toList();
-    if (exact.isNotEmpty) {
-      _addToCart(exact.first);
+    ({PosProduct product, ProductUnit? unit})? matched;
+    for (final p in _products) {
+      final m = p.matchBarcodeExact(q);
+      if (m != null) {
+        matched = m;
+        break;
+      }
+    }
+
+    if (matched != null) {
+      _addToCart(matched.product, unit: matched.unit);
       _searchCtrl.clear();
       setState(() => _searchQuery = '');
       _searchFocus.requestFocus();
-    } else if (_filteredProducts.length == 1) {
+      if (fromScanner) {
+        final unitCode = (matched.unit ?? matched.product.availableUnits.first).code;
+        _showSnack('Ditambahkan: ${matched.product.name} ($unitCode)');
+      }
+    } else if (!fromScanner && _filteredProducts.length == 1) {
       _addToCart(_filteredProducts.first);
       _searchCtrl.clear();
       setState(() => _searchQuery = '');
       _searchFocus.requestFocus();
     } else {
       if (_beepEnabled) WindowsHardwareService.playBeep(success: false);
+      _showSnack(
+        'Barcode/SKU "$rawCode" tidak ditemukan di katalog lokal. Tekan Sinkronkan jika produk baru.',
+        isError: true,
+      );
     }
   }
 
@@ -1558,7 +1572,7 @@ class _PosScreenState extends State<PosScreen> {
                               onPressed: () async {
                                 final code = await BarcodeScannerDialog.scan(context);
                                 if (code != null && code.isNotEmpty) {
-                                  _handleBarcodeOrSearchSubmit(code);
+                                  _handleBarcodeOrSearchSubmit(code, fromScanner: true);
                                 }
                               },
                               icon: const Icon(Icons.qr_code_scanner),
@@ -2415,7 +2429,7 @@ class _PosScreenState extends State<PosScreen> {
                             onPressed: () async {
                               final code = await BarcodeScannerDialog.scan(context);
                               if (code != null && code.isNotEmpty) {
-                                _handleBarcodeOrSearchSubmit(code);
+                                _handleBarcodeOrSearchSubmit(code, fromScanner: true);
                               }
                             },
                             icon: const Icon(Icons.qr_code_scanner),
