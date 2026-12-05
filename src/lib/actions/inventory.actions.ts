@@ -11,7 +11,8 @@ const BATCH_COLS =
   'raw_Expired:raw_data->>Expired,' +
   'raw_costPrice:raw_data->>costPrice,' +
   'raw_Modal:raw_data->>Modal,' +
-  'raw_units:raw_data->units';
+  'raw_units:raw_data->units,' +
+  'raw_isParentOnly:raw_data->>isParentOnly';
 
 export async function getInventoryBatches(warehouseId?: string) {
   await requireStaff();
@@ -25,6 +26,7 @@ export async function getInventoryBatches(warehouseId?: string) {
 
     const batches: any[] = [];
     products.forEach((p: any) => {
+      if (p.raw_isParentOnly === 'true' || p.raw_isParentOnly === true) return;
       const stock = Number(p.stock ?? 0);
       let stockByWarehouse = p.raw_stockByWarehouse;
 
@@ -81,17 +83,20 @@ export async function getInventoryBatches(warehouseId?: string) {
 export async function getLowStockProducts(threshold: number = 10) {
   await requireStaff();
   try {
-    const LOW_STOCK_COLS = 'id,name,sku,stock,unit,is_active,category,raw_units:raw_data->units';
+    const LOW_STOCK_COLS = 'id,name,sku,stock,unit,is_active,category,raw_units:raw_data->units,raw_isParentOnly:raw_data->>isParentOnly';
     const { data: products } = await supabaseAdmin
       .from('products')
       .select(LOW_STOCK_COLS)
       .lte('stock', threshold)
       .order('is_active', { ascending: false })
       .order('stock', { ascending: true })
-      .limit(50);
+      .limit(150);
     if (!products) return [];
 
-    return products.map((p: any) => ({
+    return products
+      .filter((p: any) => p.raw_isParentOnly !== 'true' && p.raw_isParentOnly !== true)
+      .slice(0, 50)
+      .map((p: any) => ({
       id: p.id,
       name: p.name || 'Produk',
       sku: p.sku || p.id,
