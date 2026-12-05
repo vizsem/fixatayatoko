@@ -301,6 +301,49 @@ class ReceiptPrinterService {
     );
   }
 
+  static Future<bool> shareReceiptPdf({
+    required String storeName,
+    String storeAddress = '',
+    String storePhone = '',
+    String storeFooter = 'Terima kasih telah berbelanja!',
+    bool showWholesaleSavings = true,
+    required String orderId,
+    required String cashierEmail,
+    String customerName = 'Pelanggan Umum',
+    required String paymentMethod,
+    required List<Map<String, dynamic>> items,
+    double subtotal = 0,
+    double discountAmount = 0,
+    double wholesaleSavings = 0,
+    required double total,
+    required double payAmount,
+    required double changeAmount,
+    required DateTime createdAt,
+    int paperWidthMm = 58,
+  }) async {
+    final pdfBytes = await buildReceiptPdf(
+      storeName: storeName,
+      storeAddress: storeAddress,
+      storePhone: storePhone,
+      storeFooter: storeFooter,
+      showWholesaleSavings: showWholesaleSavings,
+      orderId: orderId,
+      cashierEmail: cashierEmail,
+      customerName: customerName,
+      paymentMethod: paymentMethod,
+      items: items,
+      subtotal: subtotal,
+      discountAmount: discountAmount,
+      wholesaleSavings: wholesaleSavings,
+      total: total,
+      payAmount: payAmount,
+      changeAmount: changeAmount,
+      createdAt: createdAt,
+      paperWidthMm: paperWidthMm,
+    );
+    return Printing.sharePdf(bytes: pdfBytes, filename: 'Struk-$orderId.pdf');
+  }
+
   /// Cetak struk langsung (silent print tanpa popup) jika printer default tersedia.
   static Future<bool> printReceiptSilent({
     required String? printerName,

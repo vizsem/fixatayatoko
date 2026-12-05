@@ -243,13 +243,14 @@ class _PosScreenState extends State<PosScreen> {
     }
   }
 
-  void _showSnack(String msg, {bool isError = false}) {
+  void _showSnack(String msg, {bool isError = false, SnackBarAction? action}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
         backgroundColor: isError ? const Color(0xFFDC2626) : const Color(0xFF059669),
         behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
+        duration: Duration(seconds: action != null ? 4 : 2),
+        action: action,
       ),
     );
   }
@@ -616,6 +617,32 @@ class _PosScreenState extends State<PosScreen> {
           ? 'Transaksi $orderId selesai & tersinkron!'
           : 'Transaksi $orderId disimpan offline (antre sync)',
       isError: !syncedNow,
+      action: SnackBarAction(
+        label: 'Bagikan PDF',
+        textColor: Colors.white,
+        onPressed: () {
+          ReceiptPrinterService.shareReceiptPdf(
+            storeName: _storeName,
+            storeAddress: _storeAddress,
+            storePhone: _storePhone,
+            storeFooter: _storeFooter,
+            showWholesaleSavings: _showWholesaleSavings,
+            orderId: orderId,
+            cashierEmail: widget.userEmail,
+            customerName: customerName,
+            paymentMethod: paymentMethod,
+            items: itemsPayload,
+            subtotal: subtotal,
+            discountAmount: discount,
+            wholesaleSavings: savings,
+            total: total,
+            payAmount: payAmount,
+            changeAmount: changeAmount,
+            createdAt: DateTime.now(),
+            paperWidthMm: _paperWidthMm,
+          );
+        },
+      ),
     );
     _searchFocus.requestFocus();
   }
@@ -1087,29 +1114,62 @@ class _PosScreenState extends State<PosScreen> {
                       subtitle: Text(
                         '${p['paymentMethod'] ?? 'TUNAI'} · ${p['customerName'] ?? 'Pelanggan Umum'} · Sync: ${o.status}',
                       ),
-                      trailing: OutlinedButton.icon(
-                        icon: const Icon(Icons.print, size: 16),
-                        label: const Text('Cetak Ulang'),
-                        onPressed: () async {
-                          await ReceiptPrinterService.printReceiptSilent(
-                            printerName: _defaultPrinterName,
-                            storeName: _storeName,
-                            storeAddress: _storeAddress,
-                            storePhone: _storePhone,
-                            orderId: o.orderId,
-                            cashierEmail: widget.userEmail,
-                            customerName: (p['customerName'] ?? 'Pelanggan Umum').toString(),
-                            paymentMethod: (p['paymentMethod'] ?? 'TUNAI').toString(),
-                            items: items,
-                            subtotal: (p['subtotal'] as num?)?.toDouble() ?? total,
-                            discountAmount: (p['discount'] as num?)?.toDouble() ?? 0,
-                            total: total,
-                            payAmount: (p['payAmount'] as num?)?.toDouble() ?? total,
-                            changeAmount: (p['changeAmount'] as num?)?.toDouble() ?? 0,
-                            createdAt: DateTime.tryParse(o.createdAt) ?? DateTime.now(),
-                            paperWidthMm: _paperWidthMm,
-                          );
-                        },
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Bagikan Struk PDF',
+                            icon: const Icon(Icons.share_outlined, size: 18),
+                            onPressed: () async {
+                              await ReceiptPrinterService.shareReceiptPdf(
+                                storeName: _storeName,
+                                storeAddress: _storeAddress,
+                                storePhone: _storePhone,
+                                storeFooter: _storeFooter,
+                                showWholesaleSavings: _showWholesaleSavings,
+                                orderId: o.orderId,
+                                cashierEmail: widget.userEmail,
+                                customerName: (p['customerName'] ?? 'Pelanggan Umum').toString(),
+                                paymentMethod: (p['paymentMethod'] ?? 'TUNAI').toString(),
+                                items: items,
+                                subtotal: (p['subtotal'] as num?)?.toDouble() ?? total,
+                                discountAmount: (p['discount'] as num?)?.toDouble() ?? 0,
+                                total: total,
+                                payAmount: (p['payAmount'] as num?)?.toDouble() ?? total,
+                                changeAmount: (p['changeAmount'] as num?)?.toDouble() ?? 0,
+                                createdAt: DateTime.tryParse(o.createdAt) ?? DateTime.now(),
+                                paperWidthMm: _paperWidthMm,
+                              );
+                            },
+                          ),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.print, size: 16),
+                            label: const Text('Cetak'),
+                            onPressed: () async {
+                              await ReceiptPrinterService.printReceiptSilent(
+                                printerName: _defaultPrinterName,
+                                btPrinterMac: _btPrinterMac,
+                                storeName: _storeName,
+                                storeAddress: _storeAddress,
+                                storePhone: _storePhone,
+                                storeFooter: _storeFooter,
+                                showWholesaleSavings: _showWholesaleSavings,
+                                orderId: o.orderId,
+                                cashierEmail: widget.userEmail,
+                                customerName: (p['customerName'] ?? 'Pelanggan Umum').toString(),
+                                paymentMethod: (p['paymentMethod'] ?? 'TUNAI').toString(),
+                                items: items,
+                                subtotal: (p['subtotal'] as num?)?.toDouble() ?? total,
+                                discountAmount: (p['discount'] as num?)?.toDouble() ?? 0,
+                                total: total,
+                                payAmount: (p['payAmount'] as num?)?.toDouble() ?? total,
+                                changeAmount: (p['changeAmount'] as num?)?.toDouble() ?? 0,
+                                createdAt: DateTime.tryParse(o.createdAt) ?? DateTime.now(),
+                                paperWidthMm: _paperWidthMm,
+                              );
+                            },
+                          ),
+                        ],
                       ),
                     );
                   },
@@ -1150,7 +1210,26 @@ class _PosScreenState extends State<PosScreen> {
       },
       child: Focus(
         autofocus: true,
-        child: Scaffold(
+        child: PopScope(
+          canPop: _cart.isEmpty,
+          onPopInvokedWithResult: (didPop, _) async {
+            if (didPop || _cart.isEmpty) return;
+            final leave = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Keluar Aplikasi Kasir?'),
+                content: Text('Masih ada ${_cart.length} item di keranjang. Yakin ingin keluar?'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
+                  FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Keluar')),
+                ],
+              ),
+            );
+            if (leave == true && context.mounted) {
+              SystemNavigator.pop();
+            }
+          },
+          child: Scaffold(
           appBar: AppBar(
             backgroundColor: const Color(0xFF0F172A),
             foregroundColor: Colors.white,
@@ -1222,26 +1301,29 @@ class _PosScreenState extends State<PosScreen> {
                     PopupMenuButton<String>(
                       icon: const Icon(Icons.more_vert),
                       onSelected: (val) {
-                        switch (val) {
-                          case 'warehouse':
-                            _openWarehousePickerDialog();
-                            break;
-                          case 'shift':
-                            _openShiftDialog();
-                            break;
-                          case 'history':
-                            _openRecentOrdersDialog();
-                            break;
-                          case 'reprint':
-                            _reprintLastReceipt();
-                            break;
-                          case 'settings':
-                            _openSettingsDialog();
-                            break;
-                          case 'logout':
-                            _logout();
-                            break;
-                        }
+                        Future.microtask(() {
+                          if (!mounted) return;
+                          switch (val) {
+                            case 'warehouse':
+                              _openWarehousePickerDialog();
+                              break;
+                            case 'shift':
+                              _openShiftDialog();
+                              break;
+                            case 'history':
+                              _openRecentOrdersDialog();
+                              break;
+                            case 'reprint':
+                              _reprintLastReceipt();
+                              break;
+                            case 'settings':
+                              _openSettingsDialog();
+                              break;
+                            case 'logout':
+                              _logout();
+                              break;
+                          }
+                        });
                       },
                       itemBuilder: (_) => [
                         const PopupMenuItem(value: 'warehouse', child: ListTile(dense: true, leading: Icon(Icons.warehouse_outlined), title: Text('Pilih Gudang'))),
@@ -1373,7 +1455,18 @@ class _PosScreenState extends State<PosScreen> {
                   products: _products,
                 )
               : _appSection == 'stock'
-                  ? StockCheckScreen(products: _products, warehouses: _warehouses)
+                  ? StockCheckScreen(
+                      products: _products,
+                      warehouses: _warehouses,
+                      onRefresh: () => _syncAll(),
+                      onAddToCart: (prod, unit) {
+                        _addToCart(prod, unit: unit);
+                        setState(() {
+                          _appSection = 'pos';
+                          _mobilePosTab = 1;
+                        });
+                      },
+                    )
                   : isMobile
                       ? _buildMobilePosBody(filtered, categories, catCounts)
                       : Row(
@@ -1822,6 +1915,7 @@ class _PosScreenState extends State<PosScreen> {
             ],
           ),
         ),
+        ),
       ),
     );
   }
@@ -1890,8 +1984,10 @@ class _PosScreenState extends State<PosScreen> {
       itemBuilder: (_, i) {
         final p = items[i];
         final stock = p.stockForWarehouse(_selectedWarehouseId);
+        final otherStock = stock <= 0 ? p.otherWarehousesStock(_selectedWarehouseId) : 0.0;
         return InkWell(
           onTap: () => _addToCart(p),
+          onLongPress: () => _openProductDetail(p),
           onSecondaryTap: () => _openProductDetail(p),
           borderRadius: BorderRadius.circular(14),
           child: Container(
@@ -1985,11 +2081,15 @@ class _PosScreenState extends State<PosScreen> {
                       ),
                     ),
                     Text(
-                      'Stok ${stock % 1 == 0 ? stock.toInt() : stock}',
+                      otherStock > 0
+                          ? 'Gudang lain ${otherStock % 1 == 0 ? otherStock.toInt() : otherStock}'
+                          : 'Stok ${stock % 1 == 0 ? stock.toInt() : stock}',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w700,
-                        color: stock <= 0 ? const Color(0xFFDC2626) : const Color(0xFF475569),
+                        color: otherStock > 0
+                            ? const Color(0xFF0369A1)
+                            : (stock <= 0 ? const Color(0xFFDC2626) : const Color(0xFF475569)),
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -2011,8 +2111,10 @@ class _PosScreenState extends State<PosScreen> {
       itemBuilder: (_, i) {
         final p = items[i];
         final stock = p.stockForWarehouse(_selectedWarehouseId);
+        final otherStock = stock <= 0 ? p.otherWarehousesStock(_selectedWarehouseId) : 0.0;
         return InkWell(
           onTap: () => _addToCart(p),
+          onLongPress: () => _openProductDetail(p),
           borderRadius: BorderRadius.circular(10),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -2070,14 +2172,18 @@ class _PosScreenState extends State<PosScreen> {
                 ),
                 const SizedBox(width: 12),
                 SizedBox(
-                  width: 72,
+                  width: 82,
                   child: Text(
-                    'Stok ${stock % 1 == 0 ? stock.toInt() : stock}',
+                    otherStock > 0
+                        ? 'Lain: ${otherStock % 1 == 0 ? otherStock.toInt() : otherStock}'
+                        : 'Stok ${stock % 1 == 0 ? stock.toInt() : stock}',
                     textAlign: TextAlign.right,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w700,
-                      color: stock <= 0 ? const Color(0xFFDC2626) : const Color(0xFF475569),
+                      color: otherStock > 0
+                          ? const Color(0xFF0369A1)
+                          : (stock <= 0 ? const Color(0xFFDC2626) : const Color(0xFF475569)),
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -2192,7 +2298,12 @@ class _PosScreenState extends State<PosScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: _isTableView ? 'Mode Grid' : 'Mode Daftar',
+                            onPressed: () => setState(() => _isTableView = !_isTableView),
+                            icon: Icon(_isTableView ? Icons.grid_view : Icons.view_list),
+                          ),
                           IconButton.filled(
                             onPressed: () async {
                               final code = await BarcodeScannerDialog.scan(context);
@@ -2230,7 +2341,14 @@ class _PosScreenState extends State<PosScreen> {
                         ],
                       ),
                     ),
-                    Expanded(child: _buildProductGridView(filtered, isMobile: true)),
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: () => _syncAll(),
+                        child: _isTableView
+                            ? _buildProductTableView(filtered)
+                            : _buildProductGridView(filtered, isMobile: true),
+                      ),
+                    ),
                   ],
                 )
               : Column(

@@ -339,12 +339,14 @@ class _SettingsDialogState extends State<SettingsDialog> with SingleTickerProvid
                         const Divider(height: 22),
                         const Text('Printer Thermal', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
                         const SizedBox(height: 8),
-                        DropdownButtonFormField<String>(
-                          value: widget.printers.any((p) => p.name == _printerName) ? _printerName : '',
-                          decoration: const InputDecoration(labelText: 'Printer Struk Default', border: OutlineInputBorder(), isDense: true),
-                          items: printerItems,
-                          onChanged: (v) => setState(() => _printerName = (v == null || v.isEmpty) ? null : v),
-                        ),
+                        if (!Platform.isAndroid && !Platform.isIOS) ...[
+                          DropdownButtonFormField<String>(
+                            value: widget.printers.any((p) => p.name == _printerName) ? _printerName : '',
+                            decoration: const InputDecoration(labelText: 'Printer Struk Default', border: OutlineInputBorder(), isDense: true),
+                            items: printerItems,
+                            onChanged: (v) => setState(() => _printerName = (v == null || v.isEmpty) ? null : v),
+                          ),
+                        ],
                         if (Platform.isAndroid || Platform.isIOS) ...[
                           const SizedBox(height: 8),
                           Row(
@@ -456,66 +458,68 @@ class _SettingsDialogState extends State<SettingsDialog> with SingleTickerProvid
                             ),
                           ],
                         ),
-                        const Divider(height: 22),
-                        const Text('Cash Drawer (Laci Kasir RJ-11)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Buka Laci Otomatis Saat Bayar Tunai', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                          value: _drawerAutoOpen,
-                          onChanged: (v) => setState(() => _drawerAutoOpen = v),
-                        ),
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: DropdownButtonFormField<String>(
-                                value: widget.printers.any((p) => p.name == _drawerPrinterName) ? _drawerPrinterName : '',
-                                decoration: const InputDecoration(labelText: 'Printer Penggerak Laci', border: OutlineInputBorder(), isDense: true),
-                                items: [
-                                  const DropdownMenuItem(value: '', child: Text('Ikuti Printer Struk')),
-                                  ...widget.printers.map((p) => DropdownMenuItem(value: p.name, child: Text(p.name))),
-                                ],
-                                onChanged: (v) => setState(() => _drawerPrinterName = (v == null || v.isEmpty) ? null : v),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: DropdownButtonFormField<int>(
-                                value: _drawerPin,
-                                decoration: const InputDecoration(labelText: 'Pin Laci', border: OutlineInputBorder(), isDense: true),
-                                items: const [
-                                  DropdownMenuItem(value: 0, child: Text('Pin 2 (Std)')),
-                                  DropdownMenuItem(value: 1, child: Text('Pin 5 (Alt)')),
-                                ],
-                                onChanged: (v) => setState(() => _drawerPin = v ?? 0),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              final target = _drawerPrinterName ??
-                                  _printerName ??
-                                  (widget.printers.where((p) => p.isDefault).isNotEmpty
-                                      ? widget.printers.firstWhere((p) => p.isDefault).name
-                                      : '');
-                              final ok = WindowsHardwareService.openCashDrawer(printerName: target, pin: _drawerPin);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(ok
-                                      ? 'Perintah buka laci dikirim ke "$target"'
-                                      : 'Gagal buka laci: pastikan printer terpilih & terhubung'),
-                                  backgroundColor: ok ? const Color(0xFF059669) : const Color(0xFFDC2626),
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.lock_open, size: 16),
-                            label: const Text('Tes Buka Laci'),
+                        if (Platform.isWindows) ...[
+                          const Divider(height: 22),
+                          const Text('Cash Drawer (Laci Kasir RJ-11)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Buka Laci Otomatis Saat Bayar Tunai', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            value: _drawerAutoOpen,
+                            onChanged: (v) => setState(() => _drawerAutoOpen = v),
                           ),
-                        ),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: DropdownButtonFormField<String>(
+                                  value: widget.printers.any((p) => p.name == _drawerPrinterName) ? _drawerPrinterName : '',
+                                  decoration: const InputDecoration(labelText: 'Printer Penggerak Laci', border: OutlineInputBorder(), isDense: true),
+                                  items: [
+                                    const DropdownMenuItem(value: '', child: Text('Ikuti Printer Struk')),
+                                    ...widget.printers.map((p) => DropdownMenuItem(value: p.name, child: Text(p.name))),
+                                  ],
+                                  onChanged: (v) => setState(() => _drawerPrinterName = (v == null || v.isEmpty) ? null : v),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: DropdownButtonFormField<int>(
+                                  value: _drawerPin,
+                                  decoration: const InputDecoration(labelText: 'Pin Laci', border: OutlineInputBorder(), isDense: true),
+                                  items: const [
+                                    DropdownMenuItem(value: 0, child: Text('Pin 2 (Std)')),
+                                    DropdownMenuItem(value: 1, child: Text('Pin 5 (Alt)')),
+                                  ],
+                                  onChanged: (v) => setState(() => _drawerPin = v ?? 0),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: OutlinedButton.icon(
+                              onPressed: () {
+                                final target = _drawerPrinterName ??
+                                    _printerName ??
+                                    (widget.printers.where((p) => p.isDefault).isNotEmpty
+                                        ? widget.printers.firstWhere((p) => p.isDefault).name
+                                        : '');
+                                final ok = WindowsHardwareService.openCashDrawer(printerName: target, pin: _drawerPin);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(ok
+                                        ? 'Perintah buka laci dikirim ke "$target"'
+                                        : 'Gagal buka laci: pastikan printer terpilih & terhubung'),
+                                    backgroundColor: ok ? const Color(0xFF059669) : const Color(0xFFDC2626),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.lock_open, size: 16),
+                              label: const Text('Tes Buka Laci'),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

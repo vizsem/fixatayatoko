@@ -119,6 +119,16 @@ class PosProduct {
     return stock;
   }
 
+  double otherWarehousesStock(String activeWarehouseId) {
+    double sum = 0;
+    for (final entry in stockByWarehouse.entries) {
+      if (entry.key != activeWarehouseId && entry.value > 0) {
+        sum += entry.value;
+      }
+    }
+    return sum;
+  }
+
   double baseUnitPrice(ProductUnit selectedUnit) {
     return selectedUnit.price > 0 ? selectedUnit.price : price * selectedUnit.contains;
   }

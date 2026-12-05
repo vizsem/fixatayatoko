@@ -238,6 +238,116 @@ class _PoSupplierScreenState extends State<PoSupplierScreen> with SingleTickerPr
     }
   }
 
+  Future<void> _openPoDetailDialog(PurchaseOrderSummary po) async {
+    final sup = _suppliers
+        .cast<PosSupplier?>()
+        .firstWhere((s) => s?.id == po.supplierId, orElse: () => null);
+    final canReceive = po.status != 'RECEIVED' && po.status != 'CANCELLED';
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        title: Row(
+          children: [
+            const Icon(Icons.receipt_long, color: Color(0xFF059669)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Detail PO · ${po.poNumber}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close),
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Supplier: ${po.supplierName}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Status: ${po.status} · Bayar: ${po.paymentStatus} · Total: ${_rp(po.totalAmount)}',
+                        style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text('Rincian Barang Dipesan', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                const SizedBox(height: 8),
+                ...po.items.map((item) => Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(item.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                                Text(
+                                  '${item.quantity % 1 == 0 ? item.quantity.toInt() : item.quantity} ${item.unit} × ${_rp(item.unitPrice)} · Diterima: ${item.receivedQuantityBase.toInt()}/${item.orderedBase.toInt()} dasar',
+                                  style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(_rp(item.totalPrice), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                        ],
+                      ),
+                    )),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () => _sendPoToWhatsApp(
+              poNumber: po.poNumber,
+              supplierName: po.supplierName,
+              phone: sup?.phone ?? '',
+              items: po.items.map((it) => (name: it.name, unit: it.unit, qty: it.quantity)).toList(),
+            ),
+            icon: const Icon(Icons.chat_outlined, size: 16),
+            label: const Text('Kirim WA'),
+          ),
+          if (canReceive)
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _openReceiveDialog(po);
+              },
+              icon: const Icon(Icons.inventory_2_outlined, size: 16),
+              label: const Text('Terima Barang'),
+            ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _openReceiveDialog(PurchaseOrderSummary po) async {
     final qtyCtrls = <String, TextEditingController>{};
     for (final item in po.items) {
@@ -480,9 +590,16 @@ class _PoSupplierScreenState extends State<PoSupplierScreen> with SingleTickerPr
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
-              : _purchases.isEmpty
-                  ? const Center(child: Text('Belum ada Purchase Order.'))
-                  : ListView.separated(
+              : RefreshIndicator(
+                  onRefresh: _loadData,
+                  child: _purchases.isEmpty
+                      ? ListView(
+                          children: const [
+                            SizedBox(height: 160),
+                            Center(child: Text('Belum ada Purchase Order.')),
+                          ],
+                        )
+                      : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
                       itemCount: _purchases.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 8),
@@ -499,8 +616,11 @@ class _PoSupplierScreenState extends State<PoSupplierScreen> with SingleTickerPr
                             borderRadius: BorderRadius.circular(14),
                             side: const BorderSide(color: Color(0xFFE2E8F0)),
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => _openPoDetailDialog(po),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -566,9 +686,11 @@ class _PoSupplierScreenState extends State<PoSupplierScreen> with SingleTickerPr
                               ],
                             ),
                           ),
+                          ),
                         );
                       },
                     ),
+                ),
         ),
       ],
     );
