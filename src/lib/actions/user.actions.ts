@@ -41,7 +41,7 @@ export async function getUsers() {
         id: u.id,
         name: u.name || raw.name || raw.displayName || linkedAuth?.user_metadata?.full_name || email.split('@')[0] || 'User',
         email,
-        role: u.role || raw.role || linkedAuth?.app_metadata?.role || 'STAFF',
+        role: String(u.role || raw.role || linkedAuth?.app_metadata?.role || 'STAFF').toUpperCase(),
         hasAuth: Boolean(linkedAuth),
         createdAt: u.created_at ? new Date(u.created_at) : new Date(),
       });
@@ -57,7 +57,7 @@ export async function getUsers() {
         id: au.id,
         name: au.user_metadata?.full_name || email.split('@')[0] || 'User',
         email,
-        role: au.app_metadata?.role || au.user_metadata?.role || 'customer',
+        role: String(au.app_metadata?.role || au.user_metadata?.role || 'CUSTOMER').toUpperCase(),
         hasAuth: true,
         createdAt: au.created_at ? new Date(au.created_at) : new Date(),
       });

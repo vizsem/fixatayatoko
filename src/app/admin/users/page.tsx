@@ -39,9 +39,14 @@ export default function AdminUsers() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const data = await getUsers();
-    setUsers(data as UserData[]);
-    setLoading(false);
+    try {
+      const data = await getUsers();
+      setUsers(data as UserData[]);
+    } catch (err: any) {
+      notify.error(err?.message || 'Gagal memuat daftar user');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => { load(); }, [load]);
