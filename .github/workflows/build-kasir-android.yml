@@ -70,7 +70,48 @@ jobs:
                   gt = g.read_text(encoding="utf-8")
                   gt = gt.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
                   gt = gt.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 21")
+                  if gradle_name.endswith(".kts"):
+                      gt = gt.replace("isMinifyEnabled = true", "isMinifyEnabled = false")
+                      gt = gt.replace("isShrinkResources = true", "isShrinkResources = false")
+                      if "isMinifyEnabled" not in gt and "release {" in gt:
+                          gt = gt.replace(
+                              "release {",
+                              'release {\n            isMinifyEnabled = false\n            isShrinkResources = false\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
+                              1,
+                          )
+                  else:
+                      gt = gt.replace("minifyEnabled true", "minifyEnabled false")
+                      gt = gt.replace("shrinkResources true", "shrinkResources false")
+                      if "minifyEnabled" not in gt and "release {" in gt:
+                          gt = gt.replace(
+                              "release {",
+                              "release {\n            minifyEnabled false\n            shrinkResources false\n            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",
+                              1,
+                          )
                   g.write_text(gt, encoding="utf-8")
+
+          proguard = pathlib.Path("android/app/proguard-rules.pro")
+          proguard.write_text(
+              "\n".join([
+                  "-keep class io.flutter.app.** { *; }",
+                  "-keep class io.flutter.plugin.** { *; }",
+                  "-keep class io.flutter.util.** { *; }",
+                  "-keep class io.flutter.view.** { *; }",
+                  "-keep class io.flutter.** { *; }",
+                  "-keep class io.flutter.plugins.** { *; }",
+                  "-keep class dev.steenbakker.mobile_scanner.** { *; }",
+                  "-dontwarn dev.steenbakker.mobile_scanner.**",
+                  "-keep class com.google.mlkit.** { *; }",
+                  "-dontwarn com.google.mlkit.**",
+                  "-keep class com.google.android.gms.internal.mlkit_vision_barcode.** { *; }",
+                  "-keep class com.google.android.gms.internal.mlkit_** { *; }",
+                  "-keep class com.google.android.gms.vision.** { *; }",
+                  "-keep class com.google.android.libraries.barhopper.** { *; }",
+                  "-keep class androidx.camera.** { *; }",
+                  "-dontwarn androidx.camera.**",
+              ]) + "\n",
+              encoding="utf-8",
+          )
 
           # Tambahkan mirror Maven Central dari Google agar tidak kena rate-limit HTTP 429
           mirror_kts = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
