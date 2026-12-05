@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:intl/intl.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
 class BluetoothPrinterDevice {
@@ -19,6 +20,12 @@ class BluetoothPrinterService {
   static Future<List<BluetoothPrinterDevice>> getPairedPrinters() async {
     if (!Platform.isAndroid && !Platform.isIOS) return [];
     try {
+      if (Platform.isAndroid) {
+        await [
+          Permission.bluetoothConnect,
+          Permission.bluetoothScan,
+        ].request();
+      }
       final enabled = await PrintBluetoothThermal.bluetoothEnabled;
       if (!enabled) return [];
       final list = await PrintBluetoothThermal.pairedBluetooths;

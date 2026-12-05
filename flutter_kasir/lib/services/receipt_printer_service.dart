@@ -13,7 +13,12 @@ class ReceiptPrinterService {
   static String _rp(num value) => 'Rp${_currency.format(value.round())}';
 
   static Future<List<Printer>> listPrinters() async {
-    return Printing.listPrinters();
+    if (Platform.isAndroid || Platform.isIOS) return [];
+    try {
+      return await Printing.listPrinters();
+    } catch (_) {
+      return [];
+    }
   }
 
   static Future<Uint8List> buildReceiptPdf({
