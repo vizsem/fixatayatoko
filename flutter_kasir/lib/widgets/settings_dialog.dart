@@ -262,6 +262,7 @@ class _SettingsDialogState extends State<SettingsDialog> with SingleTickerProvid
     ];
 
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       titlePadding: const EdgeInsets.fromLTRB(20, 16, 16, 0),
       title: const Row(
         children: [

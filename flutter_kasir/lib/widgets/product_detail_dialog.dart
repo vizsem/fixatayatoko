@@ -21,6 +21,7 @@ class ProductDetailDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final units = product.availableUnits;
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       titlePadding: const EdgeInsets.fromLTRB(20, 18, 12, 8),
       title: Row(
         children: [

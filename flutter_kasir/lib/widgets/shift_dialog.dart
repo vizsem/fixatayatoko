@@ -32,6 +32,7 @@ class ShiftDialog extends StatelessWidget {
     if (activeShift == null) {
       final ctrl = TextEditingController(text: '200000');
       return AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
         title: const Text('Buka Shift Kasir'),
         content: SizedBox(
           width: 360,
@@ -98,6 +99,7 @@ class ShiftDialog extends StatelessWidget {
         final expectedDrawer = shift.openingCash + cashSales;
 
         return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
           title: const Text('Rekap & Tutup Shift Kasir'),
           content: SizedBox(
             width: 420,
