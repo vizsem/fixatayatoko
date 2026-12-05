@@ -17,12 +17,21 @@ const BATCH_COLS =
 export async function getInventoryBatches(warehouseId?: string) {
   await requireStaff();
   try {
-    const { data: products } = await supabaseAdmin
-      .from('products')
-      .select(BATCH_COLS)
-      .order('is_active', { ascending: false })
-      .order('updated_at', { ascending: false });
+    const [{ data: products }, { data: warehouseRows }] = await Promise.all([
+      supabaseAdmin
+        .from('products')
+        .select(BATCH_COLS)
+        .order('is_active', { ascending: false })
+        .order('updated_at', { ascending: false }),
+      supabaseAdmin.from('warehouses').select('id, name, raw_data'),
+    ]);
     if (!products) return [];
+
+    const warehouseNameMap = new Map<string, string>();
+    for (const w of (warehouseRows || []) as any[]) {
+      const wName = String(w.name || w.raw_data?.name || w.id).trim();
+      if (w.id && wName) warehouseNameMap.set(String(w.id), wName);
+    }
 
     const batches: any[] = [];
     products.forEach((p: any) => {
@@ -67,7 +76,9 @@ export async function getInventoryBatches(warehouseId?: string) {
             isActive
           },
           warehouse: {
-            name: whId === 'gudang-utama' ? 'Gudang Utama' : whId
+            name:
+              warehouseNameMap.get(whId) ||
+              (whId === 'gudang-utama' ? 'Gudang Utama' : whId),
           }
         });
       });
