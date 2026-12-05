@@ -42,6 +42,7 @@ export async function GET(req: Request) {
         const rawCategory = p.category || raw.Kategori || raw.kategori || raw.category || 'Lainnya';
         const category = cleanCategoryName(String(rawCategory)) || 'Lainnya';
         const basePrice = Number(p.price ?? raw.price ?? raw.Ecer ?? 0);
+        const costPrice = Number(p.cost_price ?? raw.costPrice ?? raw.Modal ?? 0);
         const wholesalePrice = Number(raw.wholesalePrice ?? raw.Grosir ?? 0);
         const minWholesale = Number(raw.minWholesale ?? raw.Min_Grosir ?? 10);
         const stock = Number(p.stock ?? raw.stock ?? raw.Stok ?? 0);
@@ -72,6 +73,7 @@ export async function GET(req: Request) {
           barcode: String(p.barcode || raw.barcode || raw.Barcode || p.sku || ''),
           category,
           price: basePrice,
+          costPrice,
           wholesalePrice,
           minWholesale,
           stock,

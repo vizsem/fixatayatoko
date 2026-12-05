@@ -1,0 +1,160 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../models/pos_models.dart';
+import '../services/local_db.dart';
+import '../widgets/barcode_scanner_dialog.dart';
+
+class StockCheckScreen extends StatefulWidget {
+  final List<PosProduct> products;
+  final List<PosWarehouse> warehouses;
+
+  const StockCheckScreen({
+    super.key,
+    required this.products,
+    required this.warehouses,
+  });
+
+  @override
+  State<StockCheckScreen> createState() => _StockCheckScreenState();
+}
+
+class _StockCheckScreenState extends State<StockCheckScreen> {
+  final _searchCtrl = TextEditingController();
+  final _currency = NumberFormat('#,###', 'id_ID');
+  List<PosProduct> _products = [];
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _products = widget.products;
+    if (_products.isEmpty) {
+      LocalDb.instance.getProducts().then((list) {
+        if (mounted) setState(() => _products = list);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  String _rp(num v) => 'Rp${_currency.format(v.round())}';
+
+  Future<void> _scan() async {
+    final code = await BarcodeScannerDialog.scan(context);
+    if (code == null || code.isEmpty) return;
+    _searchCtrl.text = code;
+    setState(() => _query = code);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? _products.take(40).toList()
+        : _products
+            .where((p) =>
+                p.name.toLowerCase().contains(q) ||
+                p.sku.toLowerCase().contains(q) ||
+                p.barcode.toLowerCase().contains(q))
+            .take(40)
+            .toList();
+
+    return Column(
+      children: [
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (v) => setState(() => _query = v),
+                  decoration: InputDecoration(
+                    hintText: 'Scan barcode / cari nama produk untuk cek stok...',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _query = '');
+                            },
+                          )
+                        : null,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                onPressed: _scan,
+                icon: const Icon(Icons.qr_code_scanner),
+                tooltip: 'Scan Kamera HP',
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? const Center(child: Text('Produk tidak ditemukan.'))
+              : ListView.separated(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final p = filtered[i];
+                    return Card(
+                      color: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(p.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                            const SizedBox(height: 2),
+                            Text(
+                              'SKU: ${p.sku} · Modal: ${_rp(p.costPrice)} · Jual: ${_rp(p.price)}',
+                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: widget.warehouses.map((w) {
+                                final s = p.stockForWarehouse(w.id);
+                                return Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    '${w.name}: ${s % 1 == 0 ? s.toInt() : s} ${p.unit}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: s <= 0 ? const Color(0xFFDC2626) : const Color(0xFF047857),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+

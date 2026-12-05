@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -11,10 +12,13 @@ import '../services/local_db.dart';
 import '../services/pos_api_service.dart';
 import '../services/receipt_printer_service.dart';
 import '../services/windows_hardware_service.dart';
+import '../widgets/barcode_scanner_dialog.dart';
 import '../widgets/product_detail_dialog.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/shift_dialog.dart';
 import 'login_screen.dart';
+import 'po_supplier_screen.dart';
+import 'stock_check_screen.dart';
 
 class PosScreen extends StatefulWidget {
   final String serverUrl;
@@ -86,12 +90,19 @@ class _PosScreenState extends State<PosScreen> {
 
   ShiftSession? _activeShift;
   Timer? _autoSyncTimer;
+  String _appSection = 'pos'; // 'pos' | 'po' | 'stock'
+  int _mobilePosTab = 0; // 0 = Katalog, 1 = Keranjang
+
+  bool get _canAccessPo => !['CASHIER', 'KASIR'].contains(widget.userRole.toUpperCase());
 
   @override
   void initState() {
     super.initState();
     _serverUrl = widget.serverUrl;
     _api = PosApiService(baseUrl: _serverUrl, token: widget.token);
+    if (widget.userRole.toUpperCase() == 'WAREHOUSE') {
+      _appSection = 'po';
+    }
     _initLoad();
   }
 
@@ -1114,6 +1125,7 @@ class _PosScreenState extends State<PosScreen> {
     final filtered = _filteredProducts;
     final categories = _displayCategories;
     final catCounts = _categoryCounts;
+    final isMobile = MediaQuery.of(context).size.width < 900;
 
     return CallbackShortcuts(
       bindings: {
@@ -1194,6 +1206,23 @@ class _PosScreenState extends State<PosScreen> {
                 },
               ),
               const SizedBox(width: 6),
+              if (!isMobile && _canAccessPo) ...[
+                SegmentedButton<String>(
+                  style: SegmentedButton.styleFrom(
+                    foregroundColor: Colors.white70,
+                    selectedForegroundColor: const Color(0xFF0F172A),
+                    selectedBackgroundColor: const Color(0xFF34D399),
+                  ),
+                  segments: const [
+                    ButtonSegment(value: 'pos', label: Text('Kasir')),
+                    ButtonSegment(value: 'po', label: Text('PO Supplier')),
+                    ButtonSegment(value: 'stock', label: Text('Cek Stok')),
+                  ],
+                  selected: {_appSection},
+                  onSelectionChanged: (s) => setState(() => _appSection = s.first),
+                ),
+                const SizedBox(width: 6),
+              ],
               TextButton.icon(
                 style: TextButton.styleFrom(
                   foregroundColor: _activeShift != null ? const Color(0xFF34D399) : Colors.amberAccent,
@@ -1241,7 +1270,33 @@ class _PosScreenState extends State<PosScreen> {
               const SizedBox(width: 8),
             ],
           ),
-          body: Row(
+          bottomNavigationBar: isMobile && _canAccessPo
+              ? NavigationBar(
+                  selectedIndex: _appSection == 'pos' ? 0 : (_appSection == 'po' ? 1 : 2),
+                  onDestinationSelected: (idx) {
+                    setState(() {
+                      _appSection = idx == 0 ? 'pos' : (idx == 1 ? 'po' : 'stock');
+                    });
+                  },
+                  destinations: const [
+                    NavigationDestination(icon: Icon(Icons.point_of_sale), label: 'Kasir'),
+                    NavigationDestination(icon: Icon(Icons.local_shipping_outlined), label: 'PO Supplier'),
+                    NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'Cek Stok'),
+                  ],
+                )
+              : null,
+          body: _appSection == 'po'
+              ? PoSupplierScreen(
+                  api: _api,
+                  defaultWarehouseId: _selectedWarehouseId,
+                  warehouses: _warehouses,
+                  products: _products,
+                )
+              : _appSection == 'stock'
+                  ? StockCheckScreen(products: _products, warehouses: _warehouses)
+                  : isMobile
+                      ? _buildMobilePosBody(filtered, categories, catCounts)
+                      : Row(
             children: [
               // KOLOM 1: Sidebar Kategori Vertikal
               Container(
@@ -1324,6 +1379,19 @@ class _PosScreenState extends State<PosScreen> {
                               ),
                             ),
                           ),
+                          if (Platform.isAndroid || Platform.isIOS) ...[
+                            const SizedBox(width: 8),
+                            IconButton.filled(
+                              onPressed: () async {
+                                final code = await BarcodeScannerDialog.scan(context);
+                                if (code != null && code.isNotEmpty) {
+                                  _handleBarcodeOrSearchSubmit(code);
+                                }
+                              },
+                              icon: const Icon(Icons.qr_code_scanner),
+                              tooltip: 'Scan Barcode Kamera',
+                            ),
+                          ],
                           const SizedBox(width: 10),
                           SegmentedButton<bool>(
                             segments: const [
@@ -1956,6 +2024,160 @@ class _PosScreenState extends State<PosScreen> {
         warehouses: _warehouses,
         onAddUnit: (prod, unit) => _addToCart(prod, unit: unit),
       ),
+    );
+  }
+
+  Widget _buildMobilePosBody(
+    List<PosProduct> filtered,
+    List<PosCategory> categories,
+    Map<String, int> catCounts,
+  ) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: SegmentedButton<int>(
+            segments: [
+              const ButtonSegment(value: 0, icon: Icon(Icons.storefront, size: 16), label: Text('Katalog')),
+              ButtonSegment(value: 1, icon: const Icon(Icons.shopping_cart, size: 16), label: Text('Keranjang (${_cart.length})')),
+            ],
+            selected: {_mobilePosTab},
+            onSelectionChanged: (s) => setState(() => _mobilePosTab = s.first),
+          ),
+        ),
+        Expanded(
+          child: _mobilePosTab == 0
+              ? Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _searchCtrl,
+                              onChanged: (v) => setState(() => _searchQuery = v),
+                              onSubmitted: _handleBarcodeOrSearchSubmit,
+                              decoration: InputDecoration(
+                                hintText: 'Cari / scan barcode...',
+                                prefixIcon: const Icon(Icons.search),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                isDense: true,
+                                filled: true,
+                                fillColor: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filled(
+                            onPressed: () async {
+                              final code = await BarcodeScannerDialog.scan(context);
+                              if (code != null && code.isNotEmpty) {
+                                _handleBarcodeOrSearchSubmit(code);
+                              }
+                            },
+                            icon: const Icon(Icons.qr_code_scanner),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      height: 36,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text('Semua (${_products.length})'),
+                              selected: _selectedCategory == 'SEMUA',
+                              onSelected: (_) => setState(() => _selectedCategory = 'SEMUA'),
+                            ),
+                          ),
+                          ...categories.map((c) => Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ChoiceChip(
+                                  label: Text('${c.name} (${catCounts[c.name.toLowerCase()] ?? 0})'),
+                                  selected: _selectedCategory.toLowerCase() == c.name.toLowerCase(),
+                                  onSelected: (_) => setState(() => _selectedCategory = c.name),
+                                ),
+                              )),
+                        ],
+                      ),
+                    ),
+                    Expanded(child: _buildProductGridView(filtered)),
+                  ],
+                )
+              : Column(
+                  children: [
+                    Expanded(
+                      child: _cart.isEmpty
+                          ? const Center(child: Text('Keranjang kosong'))
+                          : ListView.separated(
+                              padding: const EdgeInsets.all(12),
+                              itemCount: _cart.length,
+                              separatorBuilder: (_, __) => const Divider(height: 12),
+                              itemBuilder: (_, idx) {
+                                final item = _cart[idx];
+                                return ListTile(
+                                  tileColor: Colors.white,
+                                  title: Text(item.product.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                                  subtitle: Text('${item.selectedUnit.code} · ${_rp(item.unitPrice)}'),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        icon: const Icon(Icons.remove_circle_outline),
+                                        onPressed: () => setState(() {
+                                          if (item.quantity > 1) {
+                                            item.quantity -= 1;
+                                          } else {
+                                            _cart.removeAt(idx);
+                                          }
+                                        }),
+                                      ),
+                                      Text('${item.quantity.toInt()}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                      IconButton(
+                                        icon: const Icon(Icons.add_circle_outline),
+                                        onPressed: () => setState(() => item.quantity += 1),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                    Container(
+                      color: Colors.white,
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Total', style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                                Text(_rp(_cartTotal), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF059669))),
+                              ],
+                            ),
+                          ),
+                          FilledButton(
+                            onPressed: _cart.isEmpty ? null : _openCashPaymentDialog,
+                            child: const Text('Tunai'),
+                          ),
+                          const SizedBox(width: 6),
+                          OutlinedButton(
+                            onPressed: _cart.isEmpty ? null : _openQrisPaymentDialog,
+                            child: const Text('QRIS'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ],
     );
   }
 }

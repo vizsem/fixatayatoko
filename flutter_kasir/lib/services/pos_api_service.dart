@@ -142,5 +142,91 @@ class PosApiService {
     }
     return data['paid'] == true;
   }
+
+  Future<List<PosSupplier>> fetchSuppliers() async {
+    final resp = await http
+        .get(Uri.parse('$_cleanBase/api/pos/suppliers'), headers: _headers)
+        .timeout(const Duration(seconds: 15));
+
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode >= 400 || data['ok'] != true) {
+      throw PosApiException(data['error']?.toString() ?? 'Gagal memuat supplier', resp.statusCode);
+    }
+    return (data['suppliers'] as List<dynamic>? ?? [])
+        .map((e) => PosSupplier.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<List<PurchaseOrderSummary>> fetchPurchases({String? status}) async {
+    final query = (status != null && status.isNotEmpty && status != 'ALL')
+        ? '?status=${Uri.encodeComponent(status)}'
+        : '';
+    final resp = await http
+        .get(Uri.parse('$_cleanBase/api/pos/purchases$query'), headers: _headers)
+        .timeout(const Duration(seconds: 15));
+
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode >= 400 || data['ok'] != true) {
+      throw PosApiException(data['error']?.toString() ?? 'Gagal memuat daftar PO', resp.statusCode);
+    }
+    return (data['purchases'] as List<dynamic>? ?? [])
+        .map((e) => PurchaseOrderSummary.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> createPurchaseOrder({
+    required String supplierId,
+    required String warehouseId,
+    required String paymentStatus,
+    required List<Map<String, dynamic>> items,
+    String? notes,
+    bool autoReceive = false,
+  }) async {
+    final resp = await http
+        .post(
+          Uri.parse('$_cleanBase/api/pos/purchases'),
+          headers: _headers,
+          body: jsonEncode({
+            'supplierId': supplierId,
+            'warehouseId': warehouseId,
+            'paymentStatus': paymentStatus,
+            'notes': notes,
+            'autoReceive': autoReceive,
+            'items': items,
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
+
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode >= 400 || data['ok'] != true) {
+      throw PosApiException(data['error']?.toString() ?? 'Gagal membuat PO', resp.statusCode);
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> receivePurchaseOrder({
+    required String poId,
+    required String warehouseId,
+    String? expiryDate,
+    List<Map<String, dynamic>>? receivedItems,
+  }) async {
+    final resp = await http
+        .post(
+          Uri.parse('$_cleanBase/api/pos/purchases/${Uri.encodeComponent(poId)}/receive'),
+          headers: _headers,
+          body: jsonEncode({
+            'warehouseId': warehouseId,
+            if (expiryDate != null && expiryDate.isNotEmpty) 'expiryDate': expiryDate,
+            if (receivedItems != null) 'receivedItems': receivedItems,
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
+
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode >= 400 || data['ok'] != true) {
+      throw PosApiException(data['error']?.toString() ?? 'Gagal menerima barang PO', resp.statusCode);
+    }
+    return data;
+  }
 }
 

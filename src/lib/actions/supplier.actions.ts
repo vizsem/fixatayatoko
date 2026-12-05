@@ -24,8 +24,8 @@ export interface SupplierEntity {
   };
 }
 
-export async function getSuppliers(): Promise<SupplierEntity[]> {
-  await requireStaff();
+export async function getSuppliers(explicitToken?: string | null): Promise<SupplierEntity[]> {
+  await requireStaff(explicitToken);
   try {
     const [suppliersRes, purchasesRes] = await Promise.all([
       supabaseAdmin

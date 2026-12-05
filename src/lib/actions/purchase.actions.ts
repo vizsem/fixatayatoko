@@ -61,8 +61,11 @@ function gabungPeringatan(...pesan: Array<string | null | undefined>): string {
   return pesan.filter((p): p is string => Boolean(p)).join(' ');
 }
 
-export async function getPurchaseOrders(filters?: { status?: string; supplierId?: string }) {
-  await requireStaff();
+export async function getPurchaseOrders(
+  filters?: { status?: string; supplierId?: string },
+  explicitToken?: string | null
+) {
+  await requireStaff(explicitToken);
   try {
     const query = supabaseAdmin
       .from('purchases')
@@ -258,8 +261,8 @@ export async function createPurchaseOrder(data: {
   paidAmount?: number
   paymentNotes?: string
   dueDate?: string
-}): Promise<PurchaseActionResult> {
-  await requireAdmin();
+}, explicitToken?: string | null): Promise<PurchaseActionResult> {
+  await requireAdmin(explicitToken);
   try {
     const totalAmount = data.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
     const poNumber = shortTxCode('PO');
@@ -472,8 +475,9 @@ export async function receivePurchaseOrder(
   batchNumber?: string,
   expiryDate?: string,
   receivedItems?: ReceivedPurchaseItemInput[],
+  explicitToken?: string | null,
 ) {
-  await requireStaff();
+  await requireStaff(explicitToken);
   try {
     const { data: p, error: fetchErr } = await supabaseAdmin.from('purchases').select('*').eq('id', poId).single();
     if (fetchErr || !p) return { success: false, error: 'PO tidak ditemukan' };

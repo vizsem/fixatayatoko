@@ -19,7 +19,7 @@ class LocalDb {
     _db = await databaseFactory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onCreate: (db, version) async {
           await db.execute('''
             CREATE TABLE products (
@@ -29,6 +29,7 @@ class LocalDb {
               barcode TEXT,
               category TEXT,
               price REAL,
+              cost_price REAL,
               wholesale_price REAL,
               min_wholesale INTEGER,
               stock REAL,
@@ -69,6 +70,11 @@ class LocalDb {
           if (oldVersion < 2) {
             try {
               await db.execute('ALTER TABLE products ADD COLUMN image_url TEXT');
+            } catch (_) {}
+          }
+          if (oldVersion < 3) {
+            try {
+              await db.execute('ALTER TABLE products ADD COLUMN cost_price REAL DEFAULT 0');
             } catch (_) {}
           }
         },
