@@ -307,7 +307,7 @@ export default function ProfilePage() {
               {isOperationalUser(user, userRole) && (
                 <Link
                   href="/admin"
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-full shadow-sm shadow-emerald-200 transition-all"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-full shadow-sm shadow-emerald-200 transition-all"
                   title="Buka Panel Admin / Operasional"
                 >
                   <ShieldCheck size={14} />

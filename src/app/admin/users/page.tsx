@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Toaster } from 'react-hot-toast';
 import notify from '@/lib/notify';
-import { Plus, Edit, Trash2, Search, X, Shield, User, UserCheck, Users } from 'lucide-react';
+import { Plus, Edit, Trash2, Search, X, Shield, User, UserCheck, Users, Eye, EyeOff } from 'lucide-react';
 import { getUsers, createUser, updateUser, deleteUser } from '@/lib/actions/user.actions';
 
 type UserData = {
@@ -17,6 +17,7 @@ type UserData = {
 const ROLE_COLOR: Record<string, string> = {
   OWNER: 'bg-purple-100 text-purple-700',
   ADMIN: 'bg-blue-100 text-blue-700',
+  CASHIER: 'bg-teal-100 text-teal-700',
   WAREHOUSE: 'bg-emerald-100 text-emerald-700',
   SALES: 'bg-orange-100 text-orange-700',
   DRIVER: 'bg-gray-100 text-gray-700',
@@ -31,6 +32,7 @@ export default function AdminUsers() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<any>(emptyForm);
+  const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
@@ -48,10 +50,11 @@ export default function AdminUsers() {
     (u.email || '').toLowerCase().includes(search.toLowerCase())
   );
 
-  const openAdd = () => { setEditId(null); setForm(emptyForm); setModalOpen(true); };
+  const openAdd = () => { setEditId(null); setForm(emptyForm); setShowPassword(false); setModalOpen(true); };
   const openEdit = (u: UserData) => {
     setEditId(u.id);
     setForm({ name: u.name || '', email: u.email || '', password: '', role: u.role });
+    setShowPassword(false);
     setModalOpen(true);
   };
 
@@ -166,23 +169,53 @@ export default function AdminUsers() {
               <button onClick={() => setModalOpen(false)} className="p-1.5 rounded-lg hover:bg-gray-100"><X size={18} /></button>
             </div>
             <div className="space-y-3">
-              {[
-                { label: 'Nama *', key: 'name', type: 'text', placeholder: 'Nama lengkap' },
-                { label: 'Email *', key: 'email', type: 'email', placeholder: 'user@email.com' },
-                { label: editId ? 'Password Baru (kosongkan jika tidak diubah)' : 'Password *', key: 'password', type: 'password', placeholder: '••••••••' },
-              ].map(f => (
-                <div key={f.key}>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">{f.label}</label>
-                  <input type={f.type} value={form[f.key] || ''} onChange={e => setForm((p: any) => ({ ...p, [f.key]: e.target.value }))}
-                    placeholder={f.placeholder}
-                    className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Nama *</label>
+                <input
+                  type="text"
+                  value={form.name || ''}
+                  onChange={e => setForm((p: any) => ({ ...p, name: e.target.value }))}
+                  placeholder="Nama lengkap"
+                  className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Email *</label>
+                <input
+                  type="email"
+                  value={form.email || ''}
+                  onChange={e => setForm((p: any) => ({ ...p, email: e.target.value }))}
+                  placeholder="user@email.com"
+                  className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  {editId ? 'Password Baru (kosongkan jika tidak diubah)' : 'Password *'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={form.password || ''}
+                    onChange={e => setForm((p: any) => ({ ...p, password: e.target.value }))}
+                    placeholder="Minimal 6 karakter"
+                    className="w-full pl-3 pr-10 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(v => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-700 rounded-lg"
+                    title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
                 </div>
-              ))}
+              </div>
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">Role *</label>
                 <select value={form.role} onChange={e => setForm((p: any) => ({ ...p, role: e.target.value }))}
                   className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                  {['OWNER', 'ADMIN', 'WAREHOUSE', 'SALES', 'DRIVER'].map(r => <option key={r} value={r}>{r}</option>)}
+                  {['OWNER', 'ADMIN', 'CASHIER', 'WAREHOUSE', 'SALES', 'DRIVER'].map(r => <option key={r} value={r}>{r}</option>)}
                 </select>
               </div>
             </div>

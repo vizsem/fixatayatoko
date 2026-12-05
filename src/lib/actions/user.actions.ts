@@ -43,28 +43,18 @@ export async function createUser(data: {
     // tidak tersedia pada klien anon, sehingga dulu selalu jatuh ke cabang
     // fallback yang menulis langsung ke tabel `users` dan juga gagal.
     const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
-      email: data.email,
+      email: data.email.trim(),
       password: data.password,
       user_metadata: { full_name: data.name, role: data.role },
+      app_metadata: { role: data.role },
       email_confirm: true,
     }) as any;
 
     if (authError) {
-      // Fallback: simpan ke tabel users saja jika admin API tidak tersedia
-      const now = new Date().toISOString();
-      const id = `user_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      const { error: insertError } = await supabaseAdmin.from('users').insert({
-        id,
-        name: data.name,
-        email: data.email,
-        role: data.role,
-        raw_data: { name: data.name, email: data.email, role: data.role, createdAt: now },
-        created_at: now,
-        updated_at: now,
-      });
-      if (insertError) throw insertError;
-      revalidatePath('/admin/users');
-      return { success: true, data: { id, name: data.name, email: data.email, role: data.role } };
+      return {
+        success: false,
+        error: authError.message || 'Gagal mendaftarkan akun login Supabase Auth',
+      };
     }
 
     // Update tabel users dengan role
