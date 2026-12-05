@@ -22,7 +22,6 @@ class ProductUnit {
   final String code;
   final double contains;
   final double price;
-  final double costPrice;
   final double wholesalePrice;
   final int minWholesale;
   final List<PriceTier> tiers;
