@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/pos_models.dart';
+import '../services/app_updater_service.dart';
 import '../services/local_db.dart';
 import '../services/pos_api_service.dart';
 import '../services/receipt_printer_service.dart';
@@ -34,7 +35,7 @@ class PosScreen extends StatefulWidget {
 }
 
 class _PosScreenState extends State<PosScreen> {
-  late final PosApiService _api;
+  late PosApiService _api;
   final _searchCtrl = TextEditingController();
   final _catSearchCtrl = TextEditingController();
   final _customerCtrl = TextEditingController(text: 'Pelanggan Umum');
@@ -60,16 +61,28 @@ class _PosScreenState extends State<PosScreen> {
   bool _isOnline = true;
   String? _lastSyncAt;
   Map<String, dynamic>? _lastReceipt;
+  AppUpdateInfo? _availableUpdate;
 
   // Store & Hardware Settings
   String _storeName = 'ATAYATOKO';
   String _storeAddress = '';
   String _storePhone = '';
+  String _storeFooter = 'Terima kasih telah berbelanja!';
   String? _defaultPrinterName;
   int _paperWidthMm = 58;
+  bool _autoPrintReceipt = true;
+  int _receiptCopies = 1;
+  bool _showWholesaleSavings = true;
   bool _drawerAutoOpen = true;
   String? _drawerPrinterName;
   int _drawerPin = 0;
+  bool _beepEnabled = true;
+  bool _blockOutOfStock = false;
+  bool _defaultTableView = false;
+  bool _requireShiftToSell = false;
+  String _bankTransferInfo = '';
+  String _serverUrl = '';
+  int _autoSyncMinutes = 2;
 
   ShiftSession? _activeShift;
   Timer? _autoSyncTimer;
@@ -77,9 +90,9 @@ class _PosScreenState extends State<PosScreen> {
   @override
   void initState() {
     super.initState();
-    _api = PosApiService(baseUrl: widget.serverUrl, token: widget.token);
+    _serverUrl = widget.serverUrl;
+    _api = PosApiService(baseUrl: _serverUrl, token: widget.token);
     _initLoad();
-    _autoSyncTimer = Timer.periodic(const Duration(minutes: 2), (_) => _syncAll(silent: true));
   }
 
   @override
@@ -95,17 +108,41 @@ class _PosScreenState extends State<PosScreen> {
 
   String _rp(num val) => 'Rp${_currency.format(val.round())}';
 
+  void _configureAutoSyncTimer() {
+    _autoSyncTimer?.cancel();
+    if (_autoSyncMinutes > 0) {
+      _autoSyncTimer = Timer.periodic(
+        Duration(minutes: _autoSyncMinutes),
+        (_) => _syncAll(silent: true),
+      );
+    }
+  }
+
   Future<void> _initLoad() async {
     final prefs = await SharedPreferences.getInstance();
     _storeName = prefs.getString('store_name') ?? 'ATAYATOKO';
     _storeAddress = prefs.getString('store_address') ?? '';
     _storePhone = prefs.getString('store_phone') ?? '';
+    _storeFooter = prefs.getString('store_footer') ?? 'Terima kasih telah berbelanja!';
     _defaultPrinterName = prefs.getString('default_printer');
     _paperWidthMm = prefs.getInt('paper_width_mm') ?? 58;
+    _autoPrintReceipt = prefs.getBool('auto_print_receipt') ?? true;
+    _receiptCopies = prefs.getInt('receipt_copies') ?? 1;
+    _showWholesaleSavings = prefs.getBool('show_wholesale_savings') ?? true;
     _drawerAutoOpen = prefs.getBool('drawer_auto_open') ?? true;
     _drawerPrinterName = prefs.getString('drawer_printer');
     _drawerPin = prefs.getInt('drawer_pin') ?? 0;
+    _beepEnabled = prefs.getBool('beep_enabled') ?? true;
+    _blockOutOfStock = prefs.getBool('block_out_of_stock') ?? false;
+    _defaultTableView = prefs.getBool('default_table_view') ?? false;
+    _requireShiftToSell = prefs.getBool('require_shift_to_sell') ?? false;
+    _bankTransferInfo = prefs.getString('bank_transfer_info') ?? '';
+    _serverUrl = prefs.getString('server_url') ?? widget.serverUrl;
+    _autoSyncMinutes = prefs.getInt('auto_sync_minutes') ?? 2;
+    _api = PosApiService(baseUrl: _serverUrl, token: widget.token);
+    _isTableView = _defaultTableView;
     _selectedWarehouseId = prefs.getString('warehouse_id') ?? 'gudang-utama';
+    _configureAutoSyncTimer();
 
     final shiftRaw = prefs.getString('active_shift_json');
     if (shiftRaw != null && shiftRaw.isNotEmpty) {
@@ -129,7 +166,17 @@ class _PosScreenState extends State<PosScreen> {
     }
 
     await _syncAll(silent: true);
+    _checkUpdateSilently();
     if (mounted) _searchFocus.requestFocus();
+  }
+
+  Future<void> _checkUpdateSilently() async {
+    try {
+      final info = await AppUpdaterService.checkForUpdate();
+      if (mounted && info.hasUpdate) {
+        setState(() => _availableUpdate = info);
+      }
+    } catch (_) {}
   }
 
   Future<void> _syncAll({bool silent = false}) async {
@@ -246,7 +293,7 @@ class _PosScreenState extends State<PosScreen> {
       setState(() => _searchQuery = '');
       _searchFocus.requestFocus();
     } else {
-      WindowsHardwareService.playBeep(success: false);
+      if (_beepEnabled) WindowsHardwareService.playBeep(success: false);
     }
   }
 
@@ -255,14 +302,21 @@ class _PosScreenState extends State<PosScreen> {
     final idx = _cart.indexWhere(
       (c) => c.product.id == product.id && c.selectedUnit.code == chosenUnit.code,
     );
+    final nextQty = idx >= 0 ? _cart[idx].quantity + 1 : 1.0;
+    final stock = product.stockForWarehouse(_selectedWarehouseId);
+    if (_blockOutOfStock && (nextQty * chosenUnit.contains) > stock) {
+      if (_beepEnabled) WindowsHardwareService.playBeep(success: false);
+      _showSnack('Stok "${product.name}" tidak mencukupi (tersedia: $stock)', isError: true);
+      return;
+    }
     setState(() {
       if (idx >= 0) {
-        _cart[idx].quantity += 1;
+        _cart[idx].quantity = nextQty;
       } else {
         _cart.add(CartItem(product: product, selectedUnit: chosenUnit, quantity: 1));
       }
     });
-    WindowsHardwareService.playBeep(success: true);
+    if (_beepEnabled) WindowsHardwareService.playBeep(success: true);
   }
 
   double get _cartSubtotal => _cart.fold(0, (sum, item) => sum + item.lineTotal);
@@ -495,28 +549,33 @@ class _PosScreenState extends State<PosScreen> {
       'createdAt': DateTime.now(),
     };
 
-    try {
-      await ReceiptPrinterService.printReceiptSilent(
-        printerName: _defaultPrinterName,
-        storeName: _storeName,
-        storeAddress: _storeAddress,
-        storePhone: _storePhone,
-        orderId: orderId,
-        cashierEmail: widget.userEmail,
-        customerName: customerName,
-        paymentMethod: paymentMethod,
-        items: itemsPayload,
-        subtotal: subtotal,
-        discountAmount: discount,
-        wholesaleSavings: savings,
-        total: total,
-        payAmount: payAmount,
-        changeAmount: changeAmount,
-        createdAt: DateTime.now(),
-        paperWidthMm: _paperWidthMm,
-      );
-    } catch (e) {
-      _showSnack('Transaksi tersimpan, cetak struk gagal: $e', isError: true);
+    if (_autoPrintReceipt) {
+      try {
+        await ReceiptPrinterService.printReceiptSilent(
+          printerName: _defaultPrinterName,
+          storeName: _storeName,
+          storeAddress: _storeAddress,
+          storePhone: _storePhone,
+          storeFooter: _storeFooter,
+          showWholesaleSavings: _showWholesaleSavings,
+          copies: _receiptCopies,
+          orderId: orderId,
+          cashierEmail: widget.userEmail,
+          customerName: customerName,
+          paymentMethod: paymentMethod,
+          items: itemsPayload,
+          subtotal: subtotal,
+          discountAmount: discount,
+          wholesaleSavings: savings,
+          total: total,
+          payAmount: payAmount,
+          changeAmount: changeAmount,
+          createdAt: DateTime.now(),
+          paperWidthMm: _paperWidthMm,
+        );
+      } catch (e) {
+        _showSnack('Transaksi tersimpan, cetak struk gagal: $e', isError: true);
+      }
     }
 
     final pending = await LocalDb.instance.getPendingOrders();
@@ -550,6 +609,9 @@ class _PosScreenState extends State<PosScreen> {
       storeName: _storeName,
       storeAddress: _storeAddress,
       storePhone: _storePhone,
+      storeFooter: _storeFooter,
+      showWholesaleSavings: _showWholesaleSavings,
+      copies: _receiptCopies,
       orderId: r['orderId'].toString(),
       cashierEmail: widget.userEmail,
       customerName: r['customerName'].toString(),
@@ -567,7 +629,17 @@ class _PosScreenState extends State<PosScreen> {
     _showSnack('Mencetak ulang struk ${r['orderId']}');
   }
 
+  bool _ensureShiftReady() {
+    if (_requireShiftToSell && _activeShift == null) {
+      _showSnack('Wajib Buka Shift terlebih dahulu sebelum melakukan transaksi', isError: true);
+      _openShiftDialog();
+      return false;
+    }
+    return true;
+  }
+
   Future<void> _openCashPaymentDialog() async {
+    if (!_ensureShiftReady()) return;
     if (_cart.isEmpty) {
       _showSnack('Keranjang masih kosong', isError: true);
       return;
@@ -697,6 +769,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   Future<void> _openTransferPaymentDialog() async {
+    if (!_ensureShiftReady()) return;
     if (_cart.isEmpty) {
       _showSnack('Keranjang masih kosong', isError: true);
       return;
@@ -706,7 +779,26 @@ class _PosScreenState extends State<PosScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Konfirmasi Pembayaran Transfer'),
-        content: Text('Pastikan transfer sebesar ${_rp(total)} sudah masuk ke rekening toko.'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Pastikan transfer sebesar ${_rp(total)} sudah masuk ke rekening toko.'),
+            if (_bankTransferInfo.trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Text(_bankTransferInfo.trim(), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ],
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
           FilledButton.icon(
@@ -723,6 +815,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   Future<void> _openQrisPaymentDialog() async {
+    if (!_ensureShiftReady()) return;
     if (_cart.isEmpty) {
       _showSnack('Keranjang masih kosong', isError: true);
       return;
@@ -822,15 +915,27 @@ class _PosScreenState extends State<PosScreen> {
       builder: (_) => SettingsDialog(
         printers: printers,
         cashierEmail: widget.userEmail,
+        onResetLocalCatalog: () => _syncAll(silent: true),
         current: HardwareSettingsResult(
           storeName: _storeName,
           storeAddress: _storeAddress,
           storePhone: _storePhone,
+          storeFooter: _storeFooter,
           printerName: _defaultPrinterName,
           paperWidthMm: _paperWidthMm,
+          autoPrintReceipt: _autoPrintReceipt,
+          receiptCopies: _receiptCopies,
+          showWholesaleSavings: _showWholesaleSavings,
           drawerAutoOpen: _drawerAutoOpen,
           drawerPrinterName: _drawerPrinterName,
           drawerPin: _drawerPin,
+          beepEnabled: _beepEnabled,
+          blockOutOfStock: _blockOutOfStock,
+          defaultTableView: _defaultTableView,
+          requireShiftToSell: _requireShiftToSell,
+          bankTransferInfo: _bankTransferInfo,
+          serverUrl: _serverUrl,
+          autoSyncMinutes: _autoSyncMinutes,
         ),
       ),
     );
@@ -840,12 +945,16 @@ class _PosScreenState extends State<PosScreen> {
     await prefs.setString('store_name', res.storeName);
     await prefs.setString('store_address', res.storeAddress);
     await prefs.setString('store_phone', res.storePhone);
+    await prefs.setString('store_footer', res.storeFooter);
     if (res.printerName != null) {
       await prefs.setString('default_printer', res.printerName!);
     } else {
       await prefs.remove('default_printer');
     }
     await prefs.setInt('paper_width_mm', res.paperWidthMm);
+    await prefs.setBool('auto_print_receipt', res.autoPrintReceipt);
+    await prefs.setInt('receipt_copies', res.receiptCopies);
+    await prefs.setBool('show_wholesale_savings', res.showWholesaleSavings);
     await prefs.setBool('drawer_auto_open', res.drawerAutoOpen);
     if (res.drawerPrinterName != null) {
       await prefs.setString('drawer_printer', res.drawerPrinterName!);
@@ -853,19 +962,39 @@ class _PosScreenState extends State<PosScreen> {
       await prefs.remove('drawer_printer');
     }
     await prefs.setInt('drawer_pin', res.drawerPin);
+    await prefs.setBool('beep_enabled', res.beepEnabled);
+    await prefs.setBool('block_out_of_stock', res.blockOutOfStock);
+    await prefs.setBool('default_table_view', res.defaultTableView);
+    await prefs.setBool('require_shift_to_sell', res.requireShiftToSell);
+    await prefs.setString('bank_transfer_info', res.bankTransferInfo);
+    await prefs.setString('server_url', res.serverUrl);
+    await prefs.setInt('auto_sync_minutes', res.autoSyncMinutes);
 
     if (mounted) {
       setState(() {
         _storeName = res.storeName;
         _storeAddress = res.storeAddress;
         _storePhone = res.storePhone;
+        _storeFooter = res.storeFooter;
         _defaultPrinterName = res.printerName;
         _paperWidthMm = res.paperWidthMm;
+        _autoPrintReceipt = res.autoPrintReceipt;
+        _receiptCopies = res.receiptCopies;
+        _showWholesaleSavings = res.showWholesaleSavings;
         _drawerAutoOpen = res.drawerAutoOpen;
         _drawerPrinterName = res.drawerPrinterName;
         _drawerPin = res.drawerPin;
+        _beepEnabled = res.beepEnabled;
+        _blockOutOfStock = res.blockOutOfStock;
+        _defaultTableView = res.defaultTableView;
+        _requireShiftToSell = res.requireShiftToSell;
+        _bankTransferInfo = res.bankTransferInfo;
+        _serverUrl = res.serverUrl;
+        _autoSyncMinutes = res.autoSyncMinutes;
+        _api = PosApiService(baseUrl: _serverUrl, token: widget.token);
       });
-      _showSnack('Pengaturan toko, printer & cash drawer disimpan');
+      _configureAutoSyncTimer();
+      _showSnack('Pengaturan aplikasi kasir disimpan');
     }
   }
 
@@ -1024,6 +1153,18 @@ class _PosScreenState extends State<PosScreen> {
                       'Antre Sync: $_pendingCount',
                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                     ),
+                  ),
+                ],
+                if (_availableUpdate != null) ...[
+                  const SizedBox(width: 8),
+                  ActionChip(
+                    backgroundColor: const Color(0xFF0284C7),
+                    side: BorderSide.none,
+                    label: Text(
+                      'Update ${_availableUpdate!.latestVersion}',
+                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                    ),
+                    onPressed: _openSettingsDialog,
                   ),
                 ],
               ],

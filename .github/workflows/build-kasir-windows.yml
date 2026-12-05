@@ -3,6 +3,8 @@ name: Build ATAYATOKO Kasir Windows (.exe)
 on:
   workflow_dispatch:
   push:
+    tags:
+      - 'v*'
     branches:
       - main
     paths:
@@ -60,4 +62,11 @@ jobs:
           path: |
             flutter_kasir/dist/*.exe
             flutter_kasir/build/windows/x64/runner/Release/
+
+      - name: Publish GitHub Release (Saat Tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: flutter_kasir/dist/*.exe
+          generate_release_notes: true
 

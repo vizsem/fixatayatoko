@@ -18,6 +18,8 @@ class ReceiptPrinterService {
     required String storeName,
     String storeAddress = '',
     String storePhone = '',
+    String storeFooter = 'Terima kasih telah berbelanja!',
+    bool showWholesaleSavings = true,
     required String orderId,
     required String cashierEmail,
     String customerName = 'Pelanggan Umum',
@@ -41,8 +43,9 @@ class ReceiptPrinterService {
     final headerExtra = (storeAddress.trim().isNotEmpty ? 4.5 : 0.0) +
         (storePhone.trim().isNotEmpty ? 4.0 : 0.0);
     final summaryExtra = (discountAmount > 0 ? 4.5 : 0.0) +
-        (wholesaleSavings > 0 ? 4.5 : 0.0);
-    final estimatedHeightMm = 58.0 + headerExtra + summaryExtra + (items.length * 10.5);
+        (showWholesaleSavings && wholesaleSavings > 0 ? 4.5 : 0.0) +
+        (storeFooter.trim().isNotEmpty ? 5.0 : 0.0);
+    final estimatedHeightMm = 56.0 + headerExtra + summaryExtra + (items.length * 10.5);
 
     final pageFormat = PdfPageFormat(
       pageWidth,
@@ -161,7 +164,7 @@ class ReceiptPrinterService {
                   pw.Text(_rp(changeAmount), style: const pw.TextStyle(fontSize: 7.5)),
                 ],
               ),
-            if (wholesaleSavings > 0) ...[
+            if (showWholesaleSavings && wholesaleSavings > 0) ...[
               pw.SizedBox(height: 2),
               pw.Center(
                 child: pw.Text(
@@ -173,8 +176,9 @@ class ReceiptPrinterService {
             pw.SizedBox(height: 5),
             pw.Center(
               child: pw.Text(
-                'Terima kasih telah berbelanja!',
+                storeFooter.trim().isEmpty ? 'Terima kasih telah berbelanja!' : storeFooter.trim(),
                 style: const pw.TextStyle(fontSize: 7.2),
+                textAlign: pw.TextAlign.center,
               ),
             ),
           ],
@@ -296,6 +300,9 @@ class ReceiptPrinterService {
     required String storeName,
     String storeAddress = '',
     String storePhone = '',
+    String storeFooter = 'Terima kasih telah berbelanja!',
+    bool showWholesaleSavings = true,
+    int copies = 1,
     required String orderId,
     required String cashierEmail,
     String customerName = 'Pelanggan Umum',
@@ -314,6 +321,8 @@ class ReceiptPrinterService {
       storeName: storeName,
       storeAddress: storeAddress,
       storePhone: storePhone,
+      storeFooter: storeFooter,
+      showWholesaleSavings: showWholesaleSavings,
       orderId: orderId,
       cashierEmail: cashierEmail,
       customerName: customerName,
@@ -328,10 +337,16 @@ class ReceiptPrinterService {
       createdAt: createdAt,
       paperWidthMm: paperWidthMm,
     );
-    return printPdfSilent(
-      printerName: printerName,
-      pdfBytes: pdfBytes,
-      jobName: 'Struk-$orderId',
-    );
+    final totalCopies = copies < 1 ? 1 : (copies > 3 ? 3 : copies);
+    bool ok = true;
+    for (var i = 0; i < totalCopies; i++) {
+      final printed = await printPdfSilent(
+        printerName: printerName,
+        pdfBytes: pdfBytes,
+        jobName: totalCopies > 1 ? 'Struk-$orderId-${i + 1}' : 'Struk-$orderId',
+      );
+      ok = ok && printed;
+    }
+    return ok;
   }
 }
