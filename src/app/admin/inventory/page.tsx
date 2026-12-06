@@ -58,7 +58,7 @@ export default function AdminInventory() {
   const [movements, setMovements] = useState<any[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
   const [warehouseFilter, setWarehouseFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
   const [search, setSearch] = useState('');
   const [adjustModal, setAdjustModal] = useState(false);
   const [adjustMode, setAdjustMode] = useState<'SET' | 'DELTA'>('SET');

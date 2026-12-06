@@ -12,6 +12,8 @@ const BATCH_COLS =
   'raw_costPrice:raw_data->>costPrice,' +
   'raw_Modal:raw_data->>Modal,' +
   'raw_units:raw_data->units,' +
+  'raw_isActive:raw_data->>isActive,' +
+  'raw_status:raw_data->>status,' +
   'raw_isParentOnly:raw_data->>isParentOnly';
 
 export async function getInventoryBatches(warehouseId?: string) {
@@ -21,7 +23,7 @@ export async function getInventoryBatches(warehouseId?: string) {
       supabaseAdmin
         .from('products')
         .select(BATCH_COLS)
-        .order('is_active', { ascending: false })
+        .eq('is_active', true)
         .order('updated_at', { ascending: false }),
       supabaseAdmin.from('warehouses').select('id, name, raw_data'),
     ]);
@@ -35,7 +37,15 @@ export async function getInventoryBatches(warehouseId?: string) {
 
     const batches: any[] = [];
     products.forEach((p: any) => {
-      if (p.raw_isParentOnly === 'true' || p.raw_isParentOnly === true) return;
+      const isInactiveOrArchived =
+        p.is_active === false ||
+        p.raw_isActive === false ||
+        p.raw_isActive === 'false' ||
+        p.raw_status === 'ARCHIVED' ||
+        p.raw_status === 'archived' ||
+        p.raw_isParentOnly === 'true' ||
+        p.raw_isParentOnly === true;
+      if (isInactiveOrArchived) return;
       const stock = Number(p.stock ?? 0);
       let stockByWarehouse = p.raw_stockByWarehouse;
 
@@ -94,18 +104,28 @@ export async function getInventoryBatches(warehouseId?: string) {
 export async function getLowStockProducts(threshold: number = 10) {
   await requireStaff();
   try {
-    const LOW_STOCK_COLS = 'id,name,sku,stock,unit,is_active,category,raw_units:raw_data->units,raw_isParentOnly:raw_data->>isParentOnly';
+    const LOW_STOCK_COLS =
+      'id,name,sku,stock,unit,is_active,category,raw_units:raw_data->units,' +
+      'raw_isActive:raw_data->>isActive,raw_status:raw_data->>status,raw_isParentOnly:raw_data->>isParentOnly';
     const { data: products } = await supabaseAdmin
       .from('products')
       .select(LOW_STOCK_COLS)
+      .eq('is_active', true)
       .lte('stock', threshold)
-      .order('is_active', { ascending: false })
       .order('stock', { ascending: true })
       .limit(150);
     if (!products) return [];
 
     return products
-      .filter((p: any) => p.raw_isParentOnly !== 'true' && p.raw_isParentOnly !== true)
+      .filter((p: any) =>
+        p.is_active !== false &&
+        p.raw_isActive !== false &&
+        p.raw_isActive !== 'false' &&
+        p.raw_status !== 'ARCHIVED' &&
+        p.raw_status !== 'archived' &&
+        p.raw_isParentOnly !== 'true' &&
+        p.raw_isParentOnly !== true
+      )
       .slice(0, 50)
       .map((p: any) => ({
       id: p.id,
