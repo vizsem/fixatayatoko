@@ -100,6 +100,16 @@ class _TabDailyCheckState extends State<TabDailyCheck> {
       }
     }
     if (matched == null) {
+      try {
+        final remote = await widget.api.lookupByBarcode(code);
+        if (remote != null && mounted) {
+          await widget.onProductUpdated(remote);
+          matched = remote;
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    if (matched == null) {
       widget.onShowSnack('Barcode "$code" tidak ditemukan di katalog', isError: true);
       return;
     }

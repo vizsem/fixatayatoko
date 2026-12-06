@@ -15,6 +15,10 @@ export async function GET(req: Request) {
   if (!auth.ok) return auth.response;
 
   try {
+    const url = new URL(req.url);
+    const lookupBarcode = (url.searchParams.get('barcode') || '').trim();
+    const lookupNoZero = lookupBarcode.replace(/^0+/, '');
+
     const products: any[] = [];
     let from = 0;
     const pageSize = 1000;
@@ -55,7 +59,7 @@ export async function GET(req: Request) {
               price: Number(u.price || 0),
               wholesalePrice: Number(u.wholesalePrice || 0),
               minWholesale: Number(u.minWholesale || 0),
-              barcode: String(u.barcode || u.Barcode || '').trim(),
+              barcode: String(u.barcode || u.Barcode || u.kode_barcode || '').trim(),
               tiers: Array.isArray(u.tiers) ? u.tiers : [],
             }))
           : [];
@@ -105,6 +109,25 @@ export async function GET(req: Request) {
 
       if (data.length < pageSize) break;
       from += pageSize;
+    }
+
+    if (lookupBarcode) {
+      const qLower = lookupBarcode.toLowerCase();
+      const qNoZeroLower = lookupNoZero.toLowerCase();
+      const matchesCode = (rawCode: string) => {
+        const parts = rawCode.split(/[,;\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+        return parts.some((c) => c === qLower || (/^\d{8,}$/.test(c) && /^\d{8,}$/.test(qLower) && c.replace(/^0+/, '') === qNoZeroLower));
+      };
+      const matched = products.filter(
+        (prod) =>
+          matchesCode(prod.barcode) ||
+          matchesCode(prod.sku) ||
+          (Array.isArray(prod.units) && prod.units.some((u: any) => matchesCode(String(u.barcode || ''))))
+      );
+      return NextResponse.json({
+        ok: true,
+        products: matched,
+      });
     }
 
     const [{ data: catRows }, { data: warehouseRows }] = await Promise.all([

@@ -157,16 +157,35 @@ class RakProduct {
     return diff <= 30;
   }
 
-  ({RakProduct product, RakUnit? unit})? matchBarcodeExact(String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return null;
-    if (barcode.trim().toLowerCase() == q || sku.trim().toLowerCase() == q) {
-      return (product: this, unit: null);
+  static bool _barcodeTokensMatch(String candidateRaw, String queryRaw) {
+    final q = queryRaw.trim().toLowerCase();
+    if (q.isEmpty) return false;
+    final qNoZero = q.replaceFirst(RegExp(r'^0+'), '');
+    final isNumericQ = RegExp(r'^\d{8,}$').hasMatch(q);
+
+    final tokens = candidateRaw
+        .split(RegExp(r'[,;\s]+'))
+        .map((s) => s.trim().toLowerCase())
+        .where((s) => s.isNotEmpty);
+    for (final c in tokens) {
+      if (c == q) return true;
+      if (isNumericQ && RegExp(r'^\d{8,}$').hasMatch(c)) {
+        if (c.replaceFirst(RegExp(r'^0+'), '') == qNoZero) return true;
+      }
     }
+    return false;
+  }
+
+  ({RakProduct product, RakUnit? unit})? matchBarcodeExact(String query) {
+    final q = query.trim();
+    if (q.isEmpty) return null;
     for (final u in units) {
-      if (u.barcode.trim().toLowerCase() == q) {
+      if (_barcodeTokensMatch(u.barcode, q)) {
         return (product: this, unit: u);
       }
+    }
+    if (_barcodeTokensMatch(barcode, q) || _barcodeTokensMatch(sku, q)) {
+      return (product: this, unit: null);
     }
     return null;
   }

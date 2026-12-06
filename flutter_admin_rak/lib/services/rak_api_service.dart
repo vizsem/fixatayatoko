@@ -56,6 +56,22 @@ class RakApiService {
     return (products: prods, warehouses: whs);
   }
 
+  Future<RakProduct?> lookupByBarcode(String barcode) async {
+    final clean = barcode.trim();
+    if (clean.isEmpty) return null;
+    final res = await http
+        .get(
+          Uri.parse('$_cleanBase/api/pos/products?barcode=${Uri.encodeComponent(clean)}'),
+          headers: _headers,
+        )
+        .timeout(const Duration(seconds: 8));
+    if (res.statusCode != 200) return null;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    final list = body['products'] as List<dynamic>? ?? [];
+    if (list.isEmpty) return null;
+    return RakProduct.fromJson(Map<String, dynamic>.from(list.first as Map));
+  }
+
   Future<void> updateBarcode({
     required String productId,
     required String barcode,

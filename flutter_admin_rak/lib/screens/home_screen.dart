@@ -198,22 +198,50 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (code == null || code.isEmpty || !mounted) return;
 
-    RakProduct? matched;
+    ({RakProduct product, RakUnit? unit})? matched;
     for (final p in _products) {
-      if (p.matchBarcodeExact(code) != null) {
-        matched = p;
+      final m = p.matchBarcodeExact(code);
+      if (m != null) {
+        matched = m;
         break;
       }
     }
+
+    // Fallback: cek langsung ke server jika belum ada di cache lokal
+    if (matched == null) {
+      try {
+        final remote = await _api.lookupByBarcode(code);
+        if (remote != null && mounted) {
+          await RakLocalDb.instance.upsertProduct(remote);
+          setState(() {
+            final idx = _products.indexWhere((p) => p.id == remote.id);
+            if (idx >= 0) {
+              _products[idx] = remote;
+            } else {
+              _products = [remote, ..._products];
+            }
+          });
+          matched = remote.matchBarcodeExact(code) ?? (product: remote, unit: null);
+        }
+      } catch (_) {
+        // Abaikan saat offline
+      }
+    }
+
+    if (!mounted) return;
 
     if (matched == null && _settings.hapticEnabled) {
       HapticFeedback.heavyImpact();
     }
 
+    if (matched != null && matched.unit != null) {
+      _showSnack('Ditemukan pada satuan ${matched.unit!.code}: ${matched.product.name}');
+    }
+
     if (matched != null && _settings.scanAction == 'daily_check') {
       setState(() {
         _tabIndex = 1;
-        _dailyCheckTarget = matched;
+        _dailyCheckTarget = matched!.product;
       });
       return;
     }
@@ -222,7 +250,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _tabIndex = 0;
       _forceViewOnly = _settings.scanAction == 'view';
       if (matched != null) {
-        _selectedProduct = matched;
+        _selectedProduct = matched.product;
         _unfoundScannedCode = null;
       } else {
         _selectedProduct = null;
