@@ -76,11 +76,13 @@ export async function GET(req: Request) {
               )
             : { 'gudang-utama': stock };
 
+        const rawBarcode = String(p.barcode || raw.barcode || raw.Barcode || raw.kode_barcode || unitBarcodeFallback || '').trim();
         products.push({
           id: String(p.id),
           name: String(p.name || raw.name || raw.Nama || ''),
           sku: String(p.sku || raw.sku || ''),
-          barcode: String(p.barcode || raw.barcode || raw.Barcode || raw.kode_barcode || unitBarcodeFallback || p.sku || '').trim(),
+          barcode: String(rawBarcode || p.sku || '').trim(),
+          hasRealBarcode: Boolean(rawBarcode),
           category,
           price: basePrice,
           costPrice,
@@ -91,6 +93,9 @@ export async function GET(req: Request) {
           unit,
           units,
           tiers,
+          location: String(raw.Lokasi || raw.location || '').trim(),
+          expiredDate: String(raw.expiredDate || raw.Expired || '').trim(),
+          isHppLocked: Boolean(raw.isHppLocked),
           parentId: raw.parentId ? String(raw.parentId) : null,
           variantName: raw.variantName ? String(raw.variantName) : null,
           imageUrl: String(p.image_url || raw.image || raw.Link_Foto || ''),
