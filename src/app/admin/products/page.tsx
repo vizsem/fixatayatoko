@@ -85,8 +85,9 @@ function StockUnitDisplay({ stock, baseUnit, units }: { stock: number; baseUnit:
   );
 }
 
-/** Mengembalikan alasan jika konfigurasi satuan produk belum lengkap, atau null jika sudah lengkap. */
-function getIncompleteUnitReason(p: ProductRow): string | null {
+/** Mengembalikan alasan jika konfigurasi satuan produk belum lengkap, atau null jika sudah lengkap / Induk Produk. */
+function getIncompleteUnitReason(p: ProductRow, hasVariants = false): string | null {
+  if (p.isParentOnly || (p as any).raw_data?.isParentOnly || hasVariants) return null;
   const baseUnit = String(p.unit || (p as any).Satuan || '').trim();
   if (!baseUnit) return 'Satuan dasar belum diisi';
   const units = (p as any).units;
@@ -1018,7 +1019,7 @@ export default function AdminProducts() {
     } else if (quickFilter === 'no_cost') {
       filtered = filtered.filter(p => Number(p.purchasePrice || p.Modal || 0) <= 0);
     } else if (quickFilter === 'incomplete_units') {
-      filtered = filtered.filter(p => Boolean(getIncompleteUnitReason(p)));
+      filtered = filtered.filter(p => Boolean(getIncompleteUnitReason(p, (childrenByParent.get(p.id)?.length || 0) > 0)));
     } else if (quickFilter === 'pre_order') {
       filtered = filtered.filter(p => Boolean((p as any).isPreOrder || (p as any).preOrder || (p as any).is_pre_order));
     } else if (quickFilter === 'recently_restored') {
@@ -1070,13 +1071,13 @@ export default function AdminProducts() {
       else { inStock++; if (stock <= min) lowStock++; }
       if (!hasImage) noImage++;
       if (cost <= 0) noCost++;
-      if (getIncompleteUnitReason(p)) incompleteUnits++;
+      if (getIncompleteUnitReason(p, (childrenByParent.get(p.id)?.length || 0) > 0)) incompleteUnits++;
       if (Boolean((p as any).isPreOrder || (p as any).preOrder || (p as any).is_pre_order)) preOrder++;
       const rt = (p as any).restoredAt;
       if (rt && Number(rt) >= todayStartRRMs) recentlyRestored++;
     });
     return { inStock, outOfStock, lowStock, noImage, noCost, incompleteUnits, preOrder, recentlyRestored };
-  }, [rows]);
+  }, [rows, childrenByParent]);
 
   const stats = useMemo(() => {
     const totalAset = filteredAndSorted.reduce((acc, curr) => acc + (Number(curr.stock || 0) * Number(curr.purchasePrice || 0)), 0);
@@ -2267,10 +2268,10 @@ export default function AdminProducts() {
                             <span className="font-bold">{u.code}:</span> {u.barcode}
                           </span>
                         ))}
-                        {getIncompleteUnitReason(p) && (
+                        {getIncompleteUnitReason(p, hasVariants) && (
                           <span
                             className="text-[10px] font-bold text-orange-800 bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1"
-                            title={getIncompleteUnitReason(p) || ''}
+                            title={getIncompleteUnitReason(p, hasVariants) || ''}
                           >
                             <AlertTriangle size={10} /> Satuan Belum Lengkap
                           </span>
@@ -2882,10 +2883,10 @@ export default function AdminProducts() {
                                   <span className="font-bold">{u.code}:</span> {u.barcode}
                                 </span>
                               ))}
-                              {getIncompleteUnitReason(p) && (
+                              {getIncompleteUnitReason(p, hasVariants) && (
                                 <span
                                   className="text-[10px] font-bold text-orange-800 bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1"
-                                  title={getIncompleteUnitReason(p) || ''}
+                                  title={getIncompleteUnitReason(p, hasVariants) || ''}
                                 >
                                   <AlertTriangle size={10} /> Satuan Belum Lengkap
                                 </span>
