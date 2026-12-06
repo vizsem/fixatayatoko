@@ -6,10 +6,11 @@ import notify from '@/lib/notify';
 import {
   Package, Search, AlertTriangle, Warehouse, TrendingDown,
   ArrowDown, ArrowUp, RefreshCw, Filter, BarChart2, CheckCircle, XCircle, Ban,
-  DollarSign
+  DollarSign, Camera, Download, X
 } from 'lucide-react';
 import { getInventoryBatches, getLowStockProducts, getInventoryMovements, adjustStock, getWarehouses } from '@/lib/actions/inventory.actions';
 import HppCalculatorModal from '@/components/admin/inventory/HppCalculatorModal';
+import CameraBarcodeScannerModal from '@/components/scanner/CameraBarcodeScannerModal';
 
 /** Compute stock expressed in each configured unit */
 function stockInUnits(stock: number, units?: { code: string; contains?: number }[]): { code: string; qty: number }[] {
@@ -48,7 +49,8 @@ function StockUnitDisplay({ stock, units }: { stock: number; units?: { code: str
 
 type Tab = 'batches' | 'lowstock' | 'movements';
 
-type StatusFilter = 'all' | 'active' | 'inactive';
+type StockBatchFilter = 'all' | 'in_stock' | 'out_of_stock' | 'expiring';
+type MovementTypeFilter = 'ALL' | 'IN' | 'OUT' | 'ADJUST';
 
 export default function AdminInventory() {
   const [loading, setLoading] = useState(true);
@@ -58,8 +60,10 @@ export default function AdminInventory() {
   const [movements, setMovements] = useState<any[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
   const [warehouseFilter, setWarehouseFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
+  const [stockFilter, setStockFilter] = useState<StockBatchFilter>('all');
+  const [movementTypeFilter, setMovementTypeFilter] = useState<MovementTypeFilter>('ALL');
   const [search, setSearch] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [adjustModal, setAdjustModal] = useState(false);
   const [adjustMode, setAdjustMode] = useState<'SET' | 'DELTA'>('SET');
   const [targetStockInput, setTargetStockInput] = useState<string | number>('');
@@ -119,26 +123,48 @@ export default function AdminInventory() {
     setLoading(false);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const wh = new URLSearchParams(window.location.search).get('warehouseId');
+    if (wh) setWarehouseFilter(wh);
+    load();
+  }, [load]);
 
-  const activeBatchesCount = useMemo(() => batches.filter(b => b.product?.isActive !== false).length, [batches]);
-  const inactiveBatchesCount = useMemo(() => batches.filter(b => b.product?.isActive === false).length, [batches]);
+  const activeBatchesCount = useMemo(() => batches.length, [batches]);
 
-  const filteredBatches = useMemo(() => batches.filter(b => {
-    const matchWarehouse = warehouseFilter === 'all' || b.warehouseId === warehouseFilter;
-    const matchSearch = b.product.name.toLowerCase().includes(search.toLowerCase()) ||
-      b.product.sku.toLowerCase().includes(search.toLowerCase()) ||
-      b.batchNumber.toLowerCase().includes(search.toLowerCase());
-    const matchStatus = statusFilter === 'all' ||
-      (statusFilter === 'active' && b.product?.isActive !== false) ||
-      (statusFilter === 'inactive' && b.product?.isActive === false);
-    return matchWarehouse && matchSearch && matchStatus;
-  }), [batches, warehouseFilter, search, statusFilter]);
+  const filteredBatches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return batches.filter(b => {
+      const matchWarehouse = warehouseFilter === 'all' || b.warehouseId === warehouseFilter;
+      if (!matchWarehouse) return false;
+
+      if (q) {
+        const unitBarcodes = Array.isArray(b.product?.units)
+          ? b.product.units.map((u: any) => String(u.barcode || u.Barcode || '').toLowerCase())
+          : [];
+        const matchSearch =
+          (b.product?.name || '').toLowerCase().includes(q) ||
+          (b.product?.sku || '').toLowerCase().includes(q) ||
+          (b.product?.barcode || '').toLowerCase().includes(q) ||
+          (b.batchNumber || '').toLowerCase().includes(q) ||
+          unitBarcodes.some((bc: string) => bc.includes(q));
+        if (!matchSearch) return false;
+      }
+
+      if (stockFilter === 'in_stock') return Number(b.quantity || 0) > 0;
+      if (stockFilter === 'out_of_stock') return Number(b.quantity || 0) <= 0;
+      if (stockFilter === 'expiring') {
+        if (!b.expiryDate) return false;
+        const diff = msUntilExpiry(b.expiryDate);
+        return diff > 0 && diff < EXPIRY_SOON_MS;
+      }
+      return true;
+    });
+  }, [batches, warehouseFilter, search, stockFilter]);
 
   // Reset pagination when search / filter changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, warehouseFilter, statusFilter]);
+  }, [search, warehouseFilter, stockFilter]);
 
   const totalPages = Math.ceil(filteredBatches.length / itemsPerPage);
   const paginatedBatches = useMemo(() => {
@@ -146,14 +172,61 @@ export default function AdminInventory() {
     return filteredBatches.slice(start, start + itemsPerPage);
   }, [filteredBatches, currentPage, itemsPerPage]);
 
-  const filteredLowStock = useMemo(() => lowStock.filter(p => {
-    const matchSearch = p.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.sku.toLowerCase().includes(search.toLowerCase());
-    const matchStatus = statusFilter === 'all' ||
-      (statusFilter === 'active' && p.isActive !== false) ||
-      (statusFilter === 'inactive' && p.isActive === false);
-    return matchSearch && matchStatus;
-  }), [lowStock, search, statusFilter]);
+  const filteredLowStock = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return lowStock.filter(p => {
+      if (!q) return true;
+      return (p.name || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q);
+    });
+  }, [lowStock, search]);
+
+  const filteredMovements = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return movements.filter((m: any) => {
+      const isIn = m.type === 'IN' || m.type === 'MASUK';
+      const isOut = m.type === 'OUT' || m.type === 'KELUAR';
+      if (movementTypeFilter === 'IN' && !isIn) return false;
+      if (movementTypeFilter === 'OUT' && !isOut) return false;
+      if (movementTypeFilter === 'ADJUST' && (isIn || isOut)) return false;
+      if (!q) return true;
+      return (
+        (m.product?.name || '').toLowerCase().includes(q) ||
+        (m.batch?.batchNumber || '').toLowerCase().includes(q) ||
+        (m.reference || '').toLowerCase().includes(q) ||
+        (m.warehouse?.name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [movements, search, movementTypeFilter]);
+
+  const handleExportCsv = () => {
+    if (filteredBatches.length === 0) {
+      notify.error('Tidak ada data batch untuk diexport');
+      return;
+    }
+    const escapeCsv = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const headers = ['Produk', 'SKU', 'Gudang', 'No. Batch', 'Qty', 'Satuan', 'Harga Modal', 'Expired'];
+    const lines = [
+      headers.map(escapeCsv).join(','),
+      ...filteredBatches.map(b => [
+        b.product?.name || '',
+        b.product?.sku || '',
+        b.warehouse?.name || '',
+        b.batchNumber || '',
+        Number(b.quantity || 0),
+        b.product?.unit || 'PCS',
+        Number(b.incomingPrice || b.product?.costPrice || 0),
+        b.expiryDate ? new Date(b.expiryDate).toLocaleDateString('id-ID') : '',
+      ].map(escapeCsv).join(',')),
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `inventori-${warehouseFilter}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify.success(`Berhasil export ${filteredBatches.length} batch`);
+  };
 
   const handleAdjust = async () => {
     if (!adjustForm.productId || !adjustForm.warehouseId) {
@@ -233,9 +306,16 @@ export default function AdminInventory() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
           <div>
             <h1 className="text-xl font-black text-gray-900">Manajemen Inventori</h1>
-            <p className="text-xs text-gray-500 mt-0.5">FEFO (First Expired First Out) aktif · Pemisahan Produk Aktif & Tidak Aktif</p>
+            <p className="text-xs text-gray-500 mt-0.5">FEFO (First Expired First Out) aktif · Menampilkan Produk Aktif</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleExportCsv}
+              className="flex items-center gap-1.5 bg-white border border-gray-200 text-gray-700 px-3 py-2.5 rounded-xl text-sm font-bold hover:bg-gray-50 shadow-sm"
+              title="Export daftar batch sesuai filter ke CSV/Excel"
+            >
+              <Download size={15} /> Export
+            </button>
             <button
               onClick={() => setHppModalOpen(true)}
               className="flex items-center gap-2 bg-gradient-to-r from-amber-500 to-orange-600 text-white px-3.5 py-2.5 rounded-xl text-sm font-bold hover:from-amber-600 hover:to-orange-700 shadow-sm transition-all"
@@ -253,45 +333,60 @@ export default function AdminInventory() {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-5">
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
-            <p className="text-xs text-gray-400 font-medium mb-1">Total Batch</p>
-            <p className="text-2xl font-black text-gray-900">{batches.length}</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-5">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-3.5 sm:p-4">
+            <p className="text-xs text-gray-400 font-medium mb-1">Total Batch Aktif</p>
+            <p className="text-xl sm:text-2xl font-black text-gray-900 tabular-nums">{activeBatchesCount}</p>
           </div>
-          <div className="bg-emerald-50 rounded-2xl border border-emerald-100 shadow-sm p-4">
+          <div className="bg-emerald-50 rounded-2xl border border-emerald-100 shadow-sm p-3.5 sm:p-4">
             <p className="text-xs text-emerald-600 font-medium mb-1 flex items-center gap-1">
-              <CheckCircle size={12} /> Batch Aktif
+              <CheckCircle size={12} /> Total Unit
             </p>
-            <p className="text-2xl font-black text-emerald-700">{activeBatchesCount}</p>
+            <p className="text-xl sm:text-2xl font-black text-emerald-700 tabular-nums">{totalBatchQty.toLocaleString('id-ID')}</p>
           </div>
-          <div className="bg-slate-100 rounded-2xl border border-slate-200 shadow-sm p-4">
-            <p className="text-xs text-slate-500 font-medium mb-1 flex items-center gap-1">
-              <Ban size={12} /> Batch Nonaktif
-            </p>
-            <p className="text-2xl font-black text-slate-700">{inactiveBatchesCount}</p>
-          </div>
-          <div className="bg-purple-50 rounded-2xl border border-purple-100 shadow-sm p-4">
+          <div className="bg-purple-50 rounded-2xl border border-purple-100 shadow-sm p-3.5 sm:p-4">
             <p className="text-xs text-purple-500 font-medium mb-1 flex items-center gap-1"><DollarSign size={12} />Nilai Stok</p>
-            <p className="text-xl font-black text-purple-700">{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(totalNilaiStok)}</p>
+            <p className="text-base sm:text-xl font-black text-purple-700 tabular-nums truncate">
+              {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(totalNilaiStok)}
+            </p>
           </div>
-          <div className="bg-amber-50 rounded-2xl border border-amber-100 shadow-sm p-4">
-            <p className="text-xs text-amber-500 font-medium mb-1">Exp. &lt; 30 hari</p>
-            <p className="text-2xl font-black text-amber-700">{expiringSoon}</p>
-          </div>
-          <div className="bg-red-50 rounded-2xl border border-red-100 shadow-sm p-4">
-            <p className="text-xs text-red-400 font-medium mb-1">Stok Rendah</p>
-            <p className="text-2xl font-black text-red-700">{lowStock.length}</p>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setTab('batches');
+              setStockFilter(prev => prev === 'expiring' ? 'all' : 'expiring');
+            }}
+            className={`text-left rounded-2xl border shadow-sm p-3.5 sm:p-4 transition-all ${
+              stockFilter === 'expiring' && tab === 'batches'
+                ? 'bg-amber-100 border-amber-400 ring-2 ring-amber-300'
+                : 'bg-amber-50 border-amber-100 hover:border-amber-300'
+            }`}
+          >
+            <p className="text-xs text-amber-600 font-medium mb-1">Exp. &lt; 30 hari</p>
+            <p className="text-xl sm:text-2xl font-black text-amber-700 tabular-nums">{expiringSoon}</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('lowstock')}
+            className={`text-left col-span-2 sm:col-span-1 rounded-2xl border shadow-sm p-3.5 sm:p-4 transition-all ${
+              tab === 'lowstock'
+                ? 'bg-red-100 border-red-400 ring-2 ring-red-300'
+                : 'bg-red-50 border-red-100 hover:border-red-300'
+            }`}
+          >
+            <p className="text-xs text-red-500 font-medium mb-1">Stok Rendah</p>
+            <p className="text-xl sm:text-2xl font-black text-red-700 tabular-nums">{lowStock.length}</p>
+          </button>
         </div>
 
         {/* Tabs */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          <div className="flex border-b border-gray-100">
+          <div className="flex border-b border-gray-100 overflow-x-auto no-scrollbar">
             {tabs.map(t => (
               <button
                 key={t.key}
                 onClick={() => setTab(t.key)}
-                className={`flex-1 py-3 text-sm font-bold transition-colors flex items-center justify-center gap-2 ${tab === t.key ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50' : 'text-gray-500 hover:text-gray-700'}`}
+                className={`flex-1 min-w-[115px] py-3 px-3 text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${tab === t.key ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50' : 'text-gray-500 hover:text-gray-700'}`}
               >
                 {t.label}
                 <span className={`px-2 py-0.5 rounded-full text-xs ${tab === t.key ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-500'}`}>
@@ -301,64 +396,95 @@ export default function AdminInventory() {
             ))}
           </div>
 
-          <div className="p-4">
-            {/* Filters for batches & lowstock */}
-            {(tab === 'batches' || tab === 'lowstock') && (
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-4">
-                <div className="flex flex-col sm:flex-row gap-3 flex-1">
+          <div className="p-3 sm:p-4">
+            {/* Search & Filters for all tabs */}
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 mb-4">
+              <div className="flex flex-col sm:flex-row gap-2.5 flex-1">
+                <div className="relative flex-1 flex items-center gap-1.5">
                   <div className="relative flex-1">
                     <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                     <input
                       value={search}
                       onChange={e => setSearch(e.target.value)}
-                      placeholder="Cari produk, SKU, atau batch..."
-                      className="w-full pl-9 pr-4 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      placeholder={tab === 'movements' ? 'Cari produk, batch, gudang, atau referensi...' : 'Cari produk, SKU, barcode, atau batch...'}
+                      className="w-full pl-9 pr-8 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
+                    {search && (
+                      <button
+                        type="button"
+                        onClick={() => setSearch('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                        title="Bersihkan pencarian"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
                   </div>
-                  {tab === 'batches' && (
-                    <select
-                      value={warehouseFilter}
-                      onChange={e => setWarehouseFilter(e.target.value)}
-                      className="px-3 py-2 text-sm border border-gray-200 rounded-xl bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="all">Semua Gudang</option>
-                      {warehouses.map((w: any) => <option key={w.id} value={w.id}>{w.name}</option>)}
-                    </select>
-                  )}
-                </div>
-
-                {/* Status Filter Toggle */}
-                <div className="flex items-center border border-gray-200 bg-gray-100/80 p-1 rounded-xl gap-1 shrink-0 self-start sm:self-auto">
                   <button
                     type="button"
-                    onClick={() => setStatusFilter('all')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                      statusFilter === 'all' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                    }`}
+                    onClick={() => setScannerOpen(true)}
+                    className="p-2.5 bg-blue-50 text-blue-600 border border-blue-200 rounded-xl hover:bg-blue-600 hover:text-white transition-colors shrink-0"
+                    title="Scan Barcode Kamera"
                   >
-                    Semua
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStatusFilter('active')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
-                      statusFilter === 'active' ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-700 hover:text-emerald-800'
-                    }`}
-                  >
-                    <CheckCircle size={12} /> Aktif ({activeBatchesCount})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStatusFilter('inactive')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
-                      statusFilter === 'inactive' ? 'bg-slate-700 text-white shadow-sm' : 'text-slate-600 hover:text-slate-800'
-                    }`}
-                  >
-                    <Ban size={12} /> Tidak Aktif ({inactiveBatchesCount})
+                    <Camera size={17} />
                   </button>
                 </div>
+                {tab === 'batches' && (
+                  <select
+                    value={warehouseFilter}
+                    onChange={e => setWarehouseFilter(e.target.value)}
+                    className="px-3 py-2 text-sm border border-gray-200 rounded-xl bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="all">Semua Gudang</option>
+                    {warehouses.map((w: any) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                  </select>
+                )}
               </div>
-            )}
+
+              {tab === 'batches' && (
+                <div className="flex items-center border border-gray-200 bg-gray-100/80 p-1 rounded-xl gap-1 overflow-x-auto no-scrollbar shrink-0">
+                  {([
+                    { key: 'all', label: 'Semua' },
+                    { key: 'in_stock', label: 'Ada Stok (> 0)' },
+                    { key: 'out_of_stock', label: 'Stok 0' },
+                    { key: 'expiring', label: 'Exp. < 30h' },
+                  ] as const).map(f => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setStockFilter(f.key)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+                        stockFilter === f.key ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {tab === 'movements' && (
+                <div className="flex items-center border border-gray-200 bg-gray-100/80 p-1 rounded-xl gap-1 overflow-x-auto no-scrollbar shrink-0">
+                  {([
+                    { key: 'ALL', label: 'Semua' },
+                    { key: 'IN', label: 'Masuk' },
+                    { key: 'OUT', label: 'Keluar' },
+                    { key: 'ADJUST', label: 'Penyesuaian' },
+                  ] as const).map(f => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setMovementTypeFilter(f.key)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+                        movementTypeFilter === f.key ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {loading ? (
               <div className="flex justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" /></div>
@@ -366,8 +492,117 @@ export default function AdminInventory() {
               <>
                 {/* Batches Tab */}
                 {tab === 'batches' && (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
+                  <>
+                    {/* Mobile Card View */}
+                    <div className="md:hidden space-y-2.5">
+                      {filteredBatches.length === 0 ? (
+                        <div className="text-center py-8 text-gray-400 text-sm">Tidak ada data batch</div>
+                      ) : paginatedBatches.map(b => {
+                        const isExpiringSoon = b.expiryDate && msUntilExpiry(b.expiryDate) < EXPIRY_SOON_MS;
+                        const isExpired = b.expiryDate && new Date(b.expiryDate) < new Date();
+                        const costVal = b.incomingPrice || b.product?.costPrice || 0;
+                        return (
+                          <div
+                            key={b.id}
+                            className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                              isExpired ? 'bg-red-50/70 border-red-200' :
+                              isExpiringSoon ? 'bg-amber-50/70 border-amber-200' :
+                              'bg-white border-gray-200'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-bold text-sm text-gray-900 leading-snug">{b.product.name}</p>
+                                <p className="text-xs text-gray-400 font-mono truncate">{b.product.sku} · {b.batchNumber}</p>
+                              </div>
+                              <span className="shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700">
+                                {b.warehouse.name}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-gray-100">
+                              <div>
+                                <span className={`inline-block px-2.5 py-1 rounded-lg text-xs font-bold ${
+                                  b.quantity < 5 ? 'bg-red-100 text-red-700' :
+                                  b.quantity < 10 ? 'bg-amber-100 text-amber-700' :
+                                  'bg-emerald-100 text-emerald-700'
+                                }`}>
+                                  {b.quantity} {b.product.unit}
+                                </span>
+                                <StockUnitDisplay stock={b.quantity} units={b.product.units} />
+                              </div>
+                              <div className="text-right text-xs">
+                                <p className="font-bold text-gray-800">
+                                  {costVal > 0
+                                    ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(costVal)
+                                    : 'Modal: —'}
+                                </p>
+                                {b.expiryDate && (
+                                  <p className={`font-bold ${isExpired ? 'text-red-600' : isExpiringSoon ? 'text-amber-600' : 'text-gray-500'}`}>
+                                    {isExpired ? '⚠️ ' : isExpiringSoon ? '⏰ ' : 'Exp: '}
+                                    {new Date(b.expiryDate).toLocaleDateString('id-ID')}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="pt-1">
+                              {quickAdjust?.batchId === b.id ? (
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    className="flex-1 text-center text-sm border border-blue-300 rounded-xl px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold"
+                                    value={quickAdjust!.value}
+                                    onChange={e => setQuickAdjust(q => q ? { ...q, value: e.target.value } : null)}
+                                    placeholder="Tambah/kurang (±qty)"
+                                    autoFocus
+                                  />
+                                  <button
+                                    onClick={async () => {
+                                      const qty = Number(quickAdjust!.value);
+                                      if (!qty || isNaN(qty)) { setQuickAdjust(null); return; }
+                                      if (qty < 0 && Math.abs(qty) > b.quantity) {
+                                        notify.error(`Pengurangan (${Math.abs(qty)}) melebihi stok batch (${b.quantity} ${b.product.unit})!`);
+                                        return;
+                                      }
+                                      setSaving(true);
+                                      const result = await adjustStock({
+                                        productId: b.product.id,
+                                        warehouseId: b.warehouseId,
+                                        quantity: qty,
+                                        notes: `Quick Adjust dari Inventori (${qty >= 0 ? '+' : ''}${qty} ${b.product.unit})`
+                                      });
+                                      setSaving(false);
+                                      if (result.success) {
+                                        notify.success('Stok berhasil diperbarui');
+                                        setQuickAdjust(null);
+                                        await load();
+                                      } else {
+                                        notify.error(result.error || 'Gagal');
+                                      }
+                                    }}
+                                    disabled={saving}
+                                    className="px-3 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 disabled:opacity-50"
+                                  >Simpan</button>
+                                  <button onClick={() => setQuickAdjust(null)} className="px-2.5 py-1.5 bg-gray-200 text-gray-700 rounded-xl text-xs font-bold">Batal</button>
+                                </div>
+                              ) : (
+                                <button
+                                  onClick={() => setQuickAdjust({ batchId: b.id, value: '' })}
+                                  className="w-full py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold hover:bg-blue-600 hover:text-white transition-all"
+                                >
+                                  ± Sesuaikan Stok Batch
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop Table View */}
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-sm">
                       <thead><tr className="bg-gray-50 text-xs font-bold text-gray-500 uppercase">
                         <th className="text-left p-3">Produk</th>
                         <th className="text-center p-3">Status Produk</th>
@@ -489,6 +724,7 @@ export default function AdminInventory() {
                         })}
                       </tbody>
                     </table>
+                    </div>
 
                     {/* Pagination Footer */}
                     {totalPages > 1 && (
@@ -537,7 +773,7 @@ export default function AdminInventory() {
                         </div>
                       </div>
                     )}
-                  </div>
+                  </>
                 )}
 
                 {/* Low Stock Tab */}
@@ -578,44 +814,79 @@ export default function AdminInventory() {
 
                 {/* Movements Tab */}
                 {tab === 'movements' && (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead><tr className="bg-gray-50 text-xs font-bold text-gray-500 uppercase">
-                        <th className="text-left p-3">Produk</th>
-                        <th className="text-left p-3">Gudang</th>
-                        <th className="text-center p-3">Tipe</th>
-                        <th className="text-center p-3">Qty</th>
-                        <th className="text-left p-3">Referensi</th>
-                        <th className="text-left p-3">Tanggal</th>
-                      </tr></thead>
-                      <tbody className="divide-y divide-gray-50">
-                        {movements.length === 0 ? (
-                          <tr><td colSpan={6} className="text-center py-8 text-gray-400 text-sm">Belum ada pergerakan stok</td></tr>
-                        ) : movements.map((m: any) => (
-                          <tr key={m.id} className="hover:bg-gray-50 transition-colors">
-                            <td className="p-3">
-                              <p className="font-bold text-gray-800">{m.product.name}</p>
-                              <p className="text-xs text-gray-400 font-mono">{m.batch.batchNumber}</p>
-                            </td>
-                            <td className="p-3 text-gray-600 text-xs">{m.warehouse.name}</td>
-                            <td className="p-3 text-center">
-                              <span className={`px-2 py-0.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 ${
-                                (m.type === 'IN' || m.type === 'MASUK') ? 'bg-emerald-100 text-emerald-700' :
-                                (m.type === 'OUT' || m.type === 'KELUAR') ? 'bg-red-100 text-red-600' :
+                  <>
+                    {/* Mobile Card View */}
+                    <div className="md:hidden space-y-2.5">
+                      {filteredMovements.length === 0 ? (
+                        <div className="text-center py-8 text-gray-400 text-sm">Tidak ada pergerakan stok</div>
+                      ) : filteredMovements.map((m: any) => {
+                        const isIn = m.type === 'IN' || m.type === 'MASUK';
+                        const isOut = m.type === 'OUT' || m.type === 'KELUAR';
+                        return (
+                          <div key={m.id} className="rounded-2xl border border-gray-200 bg-white p-3.5 space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-bold text-sm text-gray-900">{m.product.name}</p>
+                                <p className="text-xs text-gray-400 font-mono truncate">{m.batch.batchNumber} · {m.warehouse.name}</p>
+                              </div>
+                              <span className={`px-2 py-0.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 shrink-0 ${
+                                isIn ? 'bg-emerald-100 text-emerald-700' :
+                                isOut ? 'bg-red-100 text-red-600' :
                                 'bg-blue-100 text-blue-700'
                               }`}>
-                                {(m.type === 'IN' || m.type === 'MASUK') ? <ArrowDown size={10} /> : (m.type === 'OUT' || m.type === 'KELUAR') ? <ArrowUp size={10} /> : null}
-                                {(m.type === 'IN' || m.type === 'MASUK') ? 'MASUK' : (m.type === 'OUT' || m.type === 'KELUAR') ? 'KELUAR' : m.type}
+                                {isIn ? <ArrowDown size={10} /> : isOut ? <ArrowUp size={10} /> : null}
+                                {isIn ? 'MASUK' : isOut ? 'KELUAR' : m.type}
                               </span>
-                            </td>
-                            <td className="p-3 text-center font-bold text-gray-800">{Math.abs(m.quantity)}</td>
-                            <td className="p-3 text-xs text-gray-500">{m.reference || '—'}</td>
-                            <td className="p-3 text-xs text-gray-500">{new Date(m.createdAt).toLocaleDateString('id-ID')}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                            </div>
+                            <div className="flex items-center justify-between text-xs text-gray-500 pt-1 border-t border-gray-100">
+                              <span>Qty: <strong className="text-gray-900">{Math.abs(m.quantity)}</strong> · {m.reference || '—'}</span>
+                              <span>{new Date(m.createdAt).toLocaleDateString('id-ID')}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop Table View */}
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead><tr className="bg-gray-50 text-xs font-bold text-gray-500 uppercase">
+                          <th className="text-left p-3">Produk</th>
+                          <th className="text-left p-3">Gudang</th>
+                          <th className="text-center p-3">Tipe</th>
+                          <th className="text-center p-3">Qty</th>
+                          <th className="text-left p-3">Referensi</th>
+                          <th className="text-left p-3">Tanggal</th>
+                        </tr></thead>
+                        <tbody className="divide-y divide-gray-50">
+                          {filteredMovements.length === 0 ? (
+                            <tr><td colSpan={6} className="text-center py-8 text-gray-400 text-sm">Tidak ada pergerakan stok</td></tr>
+                          ) : filteredMovements.map((m: any) => (
+                            <tr key={m.id} className="hover:bg-gray-50 transition-colors">
+                              <td className="p-3">
+                                <p className="font-bold text-gray-800">{m.product.name}</p>
+                                <p className="text-xs text-gray-400 font-mono">{m.batch.batchNumber}</p>
+                              </td>
+                              <td className="p-3 text-gray-600 text-xs">{m.warehouse.name}</td>
+                              <td className="p-3 text-center">
+                                <span className={`px-2 py-0.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 ${
+                                  (m.type === 'IN' || m.type === 'MASUK') ? 'bg-emerald-100 text-emerald-700' :
+                                  (m.type === 'OUT' || m.type === 'KELUAR') ? 'bg-red-100 text-red-600' :
+                                  'bg-blue-100 text-blue-700'
+                                }`}>
+                                  {(m.type === 'IN' || m.type === 'MASUK') ? <ArrowDown size={10} /> : (m.type === 'OUT' || m.type === 'KELUAR') ? <ArrowUp size={10} /> : null}
+                                  {(m.type === 'IN' || m.type === 'MASUK') ? 'MASUK' : (m.type === 'OUT' || m.type === 'KELUAR') ? 'KELUAR' : m.type}
+                                </span>
+                              </td>
+                              <td className="p-3 text-center font-bold text-gray-800">{Math.abs(m.quantity)}</td>
+                              <td className="p-3 text-xs text-gray-500">{m.reference || '—'}</td>
+                              <td className="p-3 text-xs text-gray-500">{new Date(m.createdAt).toLocaleDateString('id-ID')}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
               </>
             )}
@@ -825,6 +1096,18 @@ export default function AdminInventory() {
           price: Number(p.price ?? p.raw_data?.Ecer ?? 0),
         }))}
         onProductUpdated={load}
+      />
+
+      <CameraBarcodeScannerModal
+        isOpen={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onScan={(code) => {
+          setScannerOpen(false);
+          setSearch(code.trim());
+          notify.success(`Barcode dipindai: ${code.trim()}`);
+        }}
+        title="Scan Barcode Produk"
+        description="Arahkan kamera ke barcode produk untuk mencari batch/stok"
       />
     </>
   );

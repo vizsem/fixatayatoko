@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { supabaseAdmin } from '@/lib/supabase';
 
 const BATCH_COLS =
-  'id,name,sku,stock,cost_price,unit,is_active,created_at,updated_at,' +
+  'id,name,sku,barcode,stock,cost_price,unit,is_active,created_at,updated_at,' +
   'raw_stockByWarehouse:raw_data->stockByWarehouse,' +
   'raw_expiredDate:raw_data->>expiredDate,' +
   'raw_Expired:raw_data->>Expired,' +
@@ -80,6 +80,7 @@ export async function getInventoryBatches(warehouseId?: string) {
             id: p.id,
             name: p.name || 'Produk',
             sku: p.sku || p.id,
+            barcode: p.barcode || '',
             unit: (p.unit || 'pcs').toUpperCase(),
             units,
             costPrice: cost,

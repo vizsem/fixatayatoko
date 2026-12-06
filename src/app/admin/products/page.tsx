@@ -2269,12 +2269,13 @@ export default function AdminProducts() {
                           </span>
                         ))}
                         {getIncompleteUnitReason(p, hasVariants) && (
-                          <span
-                            className="text-[10px] font-bold text-orange-800 bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1"
-                            title={getIncompleteUnitReason(p, hasVariants) || ''}
+                          <Link
+                            href={`/admin/products/edit/${p.id}`}
+                            className="text-[10px] font-bold text-orange-800 bg-orange-50 border border-orange-200 hover:bg-orange-100 px-1.5 py-0.5 rounded inline-flex items-center gap-1 transition-colors"
+                            title={`${getIncompleteUnitReason(p, hasVariants)} — Klik untuk lengkapi`}
                           >
-                            <AlertTriangle size={10} /> Satuan Belum Lengkap
-                          </span>
+                            <AlertTriangle size={10} /> {getIncompleteUnitReason(p, hasVariants)}
+                          </Link>
                         )}
                       </div>
                     </div>
@@ -2884,12 +2885,13 @@ export default function AdminProducts() {
                                 </span>
                               ))}
                               {getIncompleteUnitReason(p, hasVariants) && (
-                                <span
-                                  className="text-[10px] font-bold text-orange-800 bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1"
-                                  title={getIncompleteUnitReason(p, hasVariants) || ''}
+                                <Link
+                                  href={`/admin/products/edit/${p.id}`}
+                                  className="text-[10px] font-bold text-orange-800 bg-orange-50 border border-orange-200 hover:bg-orange-100 px-1.5 py-0.5 rounded inline-flex items-center gap-1 transition-colors"
+                                  title={`${getIncompleteUnitReason(p, hasVariants)} — Klik untuk lengkapi`}
                                 >
                                   <AlertTriangle size={10} /> Satuan Belum Lengkap
-                                </span>
+                                </Link>
                               )}
                             </div>
                           </div>
