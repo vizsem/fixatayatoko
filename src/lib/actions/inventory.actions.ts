@@ -283,15 +283,32 @@ export async function getWarehouses() {
   try {
     const [whRes, prodRes] = await Promise.all([
       supabaseAdmin.from('warehouses').select('*').order('name', { ascending: true }),
-      supabaseAdmin.from('products').select('id, stock, raw_data->stockByWarehouse').limit(5000),
+      supabaseAdmin
+        .from('products')
+        .select(
+          'id, stock, is_active, stockByWarehouse:raw_data->stockByWarehouse, ' +
+          'raw_isActive:raw_data->>isActive, raw_status:raw_data->>status, raw_isParentOnly:raw_data->>isParentOnly'
+        )
+        .eq('is_active', true)
+        .limit(5000),
     ]);
 
     const rows = whRes.data || [];
     const products = prodRes.data || [];
 
-    // Hitung statistik produk & unit per gudang
+    // Hitung statistik produk & unit per gudang (hanya produk aktif & bukan arsip/induk)
     const stats: Record<string, { skus: number; totalQty: number }> = {};
     products.forEach((p: any) => {
+      const isArchived =
+        p.is_active === false ||
+        p.raw_isActive === false ||
+        p.raw_isActive === 'false' ||
+        p.raw_status === 'ARCHIVED' ||
+        p.raw_status === 'archived' ||
+        p.raw_isParentOnly === true ||
+        p.raw_isParentOnly === 'true';
+      if (isArchived) return;
+
       const stock = Number(p.stock || 0);
       const stockByWarehouse = p.stockByWarehouse && typeof p.stockByWarehouse === 'object'
         ? p.stockByWarehouse
