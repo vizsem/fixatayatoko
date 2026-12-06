@@ -2719,7 +2719,8 @@ export default function AdminProducts() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {currentItems.map(p => {
+              {currentItems.map((p, rowIdx) => {
+                const openUpward = rowIdx >= currentItems.length - 2 && currentItems.length > 2;
                 const whName = displayWarehouses.find(w => w.id === p.warehouseId)?.name || 'N/A';
                 const isExpired = p.expired_date && new Date(p.expired_date) < new Date();
                 const isSelected = selectedIds.includes(p.id);
@@ -3105,7 +3106,7 @@ export default function AdminProducts() {
                         </div>
                       </td>
 
-                      <td className="px-3 py-2.5 text-right sticky right-0 bg-white z-10 pr-4 group-hover:bg-gray-50 transition-colors" onClick={e => e.stopPropagation()}>
+                      <td className={`px-3 py-2.5 text-right sticky right-0 bg-white pr-4 group-hover:bg-gray-50 transition-colors ${activeActionMenuId === p.id ? 'z-40' : 'z-10'}`} onClick={e => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1 relative" data-action-menu>
                           <Link 
                             href={`/admin/products/edit/${p.id}`} 
@@ -3145,7 +3146,7 @@ export default function AdminProducts() {
                           </button>
 
                           {activeActionMenuId === p.id && (
-                            <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-2xl shadow-xl border border-gray-100 p-1.5 z-50 text-left animate-in fade-in zoom-in-95 duration-150">
+                            <div className={`absolute right-0 ${openUpward ? 'bottom-full mb-1' : 'top-full mt-1'} w-48 bg-white rounded-2xl shadow-xl border border-gray-100 p-1.5 z-50 text-left animate-in fade-in zoom-in-95 duration-150`}>
                               <Link 
                                 href={`/admin/products/print-label/${p.id}`} 
                                 onClick={() => setActiveActionMenuId(null)}
