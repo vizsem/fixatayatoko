@@ -85,6 +85,20 @@ function StockUnitDisplay({ stock, baseUnit, units }: { stock: number; baseUnit:
   );
 }
 
+/** Mengembalikan alasan jika konfigurasi satuan produk belum lengkap, atau null jika sudah lengkap. */
+function getIncompleteUnitReason(p: ProductRow): string | null {
+  const baseUnit = String(p.unit || (p as any).Satuan || '').trim();
+  if (!baseUnit) return 'Satuan dasar belum diisi';
+  const units = (p as any).units;
+  if (!Array.isArray(units) || units.length === 0) return 'Daftar satuan belum diatur';
+  for (const u of units) {
+    if (!String(u?.code || '').trim()) return 'Kode satuan ada yang kosong';
+    if (Number(u?.contains || 0) <= 0) return `Isi konversi satuan ${u?.code || ''} belum diisi`;
+    if (Number(u?.price || 0) <= 0) return `Harga satuan ${u?.code || ''} belum diisi`;
+  }
+  return null;
+}
+
 
 export type ProductRow = NormalizedProduct & {
   tgl_masuk?: string;
@@ -375,7 +389,7 @@ export default function AdminProducts() {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(20);
   const [sortBy, setSortBy] = useState<'createdAt' | 'updatedAt' | 'name'>('updatedAt');
-  const [quickFilter, setQuickFilter] = useState<'all' | 'in_stock' | 'out_of_stock' | 'low_stock' | 'no_image' | 'no_cost' | 'pre_order' | 'recently_restored'>('all');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'in_stock' | 'out_of_stock' | 'low_stock' | 'no_image' | 'no_cost' | 'incomplete_units' | 'pre_order' | 'recently_restored'>('all');
   const [dbCounts, setDbCounts] = useState<{ active: number; inactive: number }>({ active: 0, inactive: 0 });
 
   useEffect(() => {
@@ -1003,6 +1017,8 @@ export default function AdminProducts() {
       filtered = filtered.filter(p => !p.imageUrl && !p.image && !p.foto && !p.URL_Produk);
     } else if (quickFilter === 'no_cost') {
       filtered = filtered.filter(p => Number(p.purchasePrice || p.Modal || 0) <= 0);
+    } else if (quickFilter === 'incomplete_units') {
+      filtered = filtered.filter(p => Boolean(getIncompleteUnitReason(p)));
     } else if (quickFilter === 'pre_order') {
       filtered = filtered.filter(p => Boolean((p as any).isPreOrder || (p as any).preOrder || (p as any).is_pre_order));
     } else if (quickFilter === 'recently_restored') {
@@ -1039,6 +1055,7 @@ export default function AdminProducts() {
     let lowStock = 0;
     let noImage = 0;
     let noCost = 0;
+    let incompleteUnits = 0;
     let preOrder = 0;
     let recentlyRestored = 0;
     const todayStartRR = new Date(); todayStartRR.setHours(0, 0, 0, 0);
@@ -1053,11 +1070,12 @@ export default function AdminProducts() {
       else { inStock++; if (stock <= min) lowStock++; }
       if (!hasImage) noImage++;
       if (cost <= 0) noCost++;
+      if (getIncompleteUnitReason(p)) incompleteUnits++;
       if (Boolean((p as any).isPreOrder || (p as any).preOrder || (p as any).is_pre_order)) preOrder++;
       const rt = (p as any).restoredAt;
       if (rt && Number(rt) >= todayStartRRMs) recentlyRestored++;
     });
-    return { inStock, outOfStock, lowStock, noImage, noCost, preOrder, recentlyRestored };
+    return { inStock, outOfStock, lowStock, noImage, noCost, incompleteUnits, preOrder, recentlyRestored };
   }, [rows]);
 
   const stats = useMemo(() => {
@@ -1561,10 +1579,10 @@ export default function AdminProducts() {
           <div className="min-w-0">
             <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Perlu Dilengkapi</p>
             <p className="text-sm font-black text-purple-600 leading-tight tabular-nums">
-              {(quickCounts.noImage + quickCounts.noCost).toLocaleString('id-ID')} <span className="text-[10px] font-bold text-purple-400">Item</span>
+              {(quickCounts.noImage + quickCounts.noCost + quickCounts.incompleteUnits).toLocaleString('id-ID')} <span className="text-[10px] font-bold text-purple-400">Item</span>
             </p>
             <p className="text-[10px] font-semibold text-gray-500 truncate">
-              {quickCounts.noImage} Tanpa Foto • {quickCounts.noCost} Tanpa HPP
+              {quickCounts.noImage} Foto • {quickCounts.noCost} HPP • {quickCounts.incompleteUnits} Satuan
             </p>
           </div>
         </div>
@@ -1606,6 +1624,32 @@ export default function AdminProducts() {
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* ALERT BANNER SATUAN BELUM LENGKAP */}
+      {quickCounts.incompleteUnits > 0 && (
+        <div className="bg-orange-50/85 border border-orange-200 rounded-2xl p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 bg-orange-500 text-white rounded-xl shadow-xs shrink-0">
+              <AlertTriangle size={16} />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-orange-950">
+                Peringatan Satuan Belum Lengkap
+              </p>
+              <p className="text-[11px] text-orange-800 font-medium">
+                Terdapat <span className="font-bold text-orange-700">{quickCounts.incompleteUnits} produk</span> yang satuannya belum lengkap (satuan dasar kosong, daftar satuan belum diatur, atau isi/harga satuan 0).
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => { setQuickFilter(quickFilter === 'incomplete_units' ? 'all' : 'incomplete_units'); setCurrentPage(1); }}
+            className="px-2.5 py-1 text-xs font-bold rounded-lg bg-orange-600 text-white hover:bg-orange-700 transition-colors shadow-2xs self-end sm:self-auto shrink-0"
+          >
+            {quickFilter === 'incomplete_units' ? 'Tampilkan Semua' : 'Lihat Satuan Belum Lengkap'}
+          </button>
         </div>
       )}
 
@@ -1998,6 +2042,22 @@ export default function AdminProducts() {
 
             <button
               type="button"
+              onClick={() => { setQuickFilter(quickFilter === 'incomplete_units' ? 'all' : 'incomplete_units'); setCurrentPage(1); }}
+              className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${
+                quickFilter === 'incomplete_units'
+                  ? 'bg-orange-600 text-white shadow-xs'
+                  : 'bg-white text-orange-600 border border-orange-200 hover:bg-orange-50'
+              }`}
+            >
+              <AlertTriangle size={12} />
+              <span>Satuan Belum Lengkap</span>
+              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${quickFilter === 'incomplete_units' ? 'bg-orange-700 text-white' : 'bg-orange-100 text-orange-700'}`}>
+                {quickCounts.incompleteUnits}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => { setQuickFilter(quickFilter === 'pre_order' ? 'all' : 'pre_order'); setCurrentPage(1); }}
               className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${
                 quickFilter === 'pre_order' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-white text-indigo-600 border border-indigo-200 hover:bg-indigo-50'
@@ -2207,6 +2267,14 @@ export default function AdminProducts() {
                             <span className="font-bold">{u.code}:</span> {u.barcode}
                           </span>
                         ))}
+                        {getIncompleteUnitReason(p) && (
+                          <span
+                            className="text-[10px] font-bold text-orange-800 bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1"
+                            title={getIncompleteUnitReason(p) || ''}
+                          >
+                            <AlertTriangle size={10} /> Satuan Belum Lengkap
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2814,6 +2882,14 @@ export default function AdminProducts() {
                                   <span className="font-bold">{u.code}:</span> {u.barcode}
                                 </span>
                               ))}
+                              {getIncompleteUnitReason(p) && (
+                                <span
+                                  className="text-[10px] font-bold text-orange-800 bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1"
+                                  title={getIncompleteUnitReason(p) || ''}
+                                >
+                                  <AlertTriangle size={10} /> Satuan Belum Lengkap
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
