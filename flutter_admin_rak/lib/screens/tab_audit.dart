@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import '../models/rak_models.dart';
+import '../models/rak_settings.dart';
 
 class TabAudit extends StatefulWidget {
   const TabAudit({
     super.key,
     required this.products,
+    required this.progress,
     required this.onOpenProduct,
   });
 
   final List<RakProduct> products;
+  final DailyProgress progress;
   final ValueChanged<RakProduct> onOpenProduct;
 
   @override
@@ -16,7 +19,7 @@ class TabAudit extends StatefulWidget {
 }
 
 class _TabAuditState extends State<TabAudit> {
-  String _auditType = 'no_barcode'; // no_barcode | no_location | incomplete_unit | no_cost | expiring
+  String _auditType = 'no_barcode';
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +40,33 @@ class _TabAuditState extends State<TabAudit> {
 
     return Column(
       children: [
+        // Progres Kerja Hari Ini
+        Container(
+          width: double.infinity,
+          color: const Color(0xFF0F766E),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Progres Kerja Hari Ini',
+                style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  _progBadge('Barcode', widget.progress.barcodeCount),
+                  const SizedBox(width: 6),
+                  _progBadge('Lokasi Rak', widget.progress.locationCount),
+                  const SizedBox(width: 6),
+                  _progBadge('Harga', widget.progress.priceCount),
+                  const SizedBox(width: 6),
+                  _progBadge('Cek Stok', widget.progress.dailyCheckCount),
+                ],
+              ),
+            ],
+          ),
+        ),
         Container(
           color: Colors.white,
           width: double.infinity,
@@ -95,6 +125,24 @@ class _TabAuditState extends State<TabAudit> {
     );
   }
 
+  Widget _progBadge(String label, int count) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          children: [
+            Text('$count', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900)),
+            Text(label, style: const TextStyle(color: Colors.white70, fontSize: 10), overflow: TextOverflow.ellipsis),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _auditChip(String key, String label) {
     return ChoiceChip(
       label: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
@@ -103,4 +151,3 @@ class _TabAuditState extends State<TabAudit> {
     );
   }
 }
-

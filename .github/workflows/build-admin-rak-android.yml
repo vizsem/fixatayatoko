@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     tags:
+      - 'admin-rak-v*'
       - 'v*'
     branches:
       - main
@@ -54,6 +55,10 @@ jobs:
               '<uses-permission android:name="android.permission.CAMERA"/>',
               '<uses-feature android:name="android.hardware.camera" android:required="false"/>',
               '<uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>',
+              '<uses-permission android:name="android.permission.BLUETOOTH"/>',
+              '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>',
+              '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>',
+              '<uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>',
           ]
           for perm in perms:
               if perm.split('"')[1] not in text:
@@ -124,9 +129,10 @@ jobs:
                       f.write_text(txt, encoding="utf-8")
           EOF
 
-      - name: Install dependencies & analyze Dart
+      - name: Install dependencies, generate app icon & analyze Dart
         run: |
           flutter pub get
+          dart run flutter_launcher_icons
           flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build Android Release APK
@@ -141,3 +147,9 @@ jobs:
           name: ATAYATOKO-Admin-Rak-APK
           path: flutter_admin_rak/build/app/outputs/flutter-apk/ATAYATOKO-Admin-Rak.apk
 
+      - name: Publish Android APK to GitHub Release (Saat Tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: flutter_admin_rak/build/app/outputs/flutter-apk/ATAYATOKO-Admin-Rak.apk
+          generate_release_notes: true

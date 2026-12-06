@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/rak_models.dart';
+import '../models/rak_settings.dart';
+import '../services/app_updater_service.dart';
 import '../services/rak_api_service.dart';
 import '../services/rak_local_db.dart';
 import '../widgets/barcode_scanner_dialog.dart';
 import 'login_screen.dart';
+import 'settings_screen.dart';
 import 'tab_scan_edit.dart';
 import 'tab_daily_check.dart';
 import 'tab_audit.dart';
@@ -28,13 +32,19 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  late final RakApiService _api;
+  late RakApiService _api;
   int _tabIndex = 0;
   bool _syncing = false;
   List<RakProduct> _products = [];
   List<RakWarehouse> _warehouses = [];
   RakProduct? _selectedProduct;
   String? _unfoundScannedCode;
+  RakSettings _settings = const RakSettings();
+  DailyProgress _progress = const DailyProgress();
+  int _pendingSyncCount = 0;
+  String _lastSyncText = 'Belum pernah';
+  bool _forceViewOnly = false;
+  RakProduct? _dailyCheckTarget;
 
   bool get _isAdmin {
     final r = widget.userRole.toLowerCase();
@@ -49,26 +59,91 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _initLoad() async {
+    final s = await RakSettings.load();
+    final prog = await DailyProgress.load();
     final cached = await RakLocalDb.instance.loadCatalog();
-    if (mounted && cached.products.isNotEmpty) {
+    final pending = await RakLocalDb.instance.getPendingSyncs();
+    if (mounted) {
       setState(() {
-        _products = cached.products;
-        _warehouses = cached.warehouses;
+        _settings = s;
+        _progress = prog;
+        _pendingSyncCount = pending.length;
+        _forceViewOnly = s.scanAction == 'view';
+        if (cached.products.isNotEmpty) {
+          _products = cached.products;
+          _warehouses = cached.warehouses;
+        }
       });
     }
     await _syncCatalog(silent: cached.products.isNotEmpty);
+    _checkUpdateOnStartup();
+  }
+
+  Future<void> _checkUpdateOnStartup() async {
+    try {
+      final info = await AppUpdaterService.checkForUpdate();
+      if (!mounted || !info.hasUpdate || info.downloadUrl == null) return;
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Update Tersedia (${info.latestVersion})'),
+          content: Text(
+            'Versi baru Admin Rak (${info.latestVersion}) sudah tersedia.\nUnduh dan install sekarang?',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Nanti')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Update')),
+          ],
+        ),
+      );
+      if (go == true) {
+        await AppUpdaterService.openDownload(info.downloadUrl!);
+      }
+    } catch (_) {
+      // Abaikan jika offline
+    }
+  }
+
+  Future<void> _flushOfflineQueue() async {
+    final pending = await RakLocalDb.instance.getPendingSyncs();
+    for (final item in pending) {
+      try {
+        if (item.actionType == 'daily_check') {
+          await _api.submitDailyCheck(
+            productId: item.productId,
+            warehouseId: (item.payload['warehouseId'] ?? 'gudang-utama').toString(),
+            physicalStock: ((item.payload['physicalStock'] ?? 0) as num).toDouble(),
+            notes: item.payload['notes']?.toString(),
+          );
+        } else if (item.actionType == 'update_details') {
+          await _api.updateProductDetails(
+            productId: item.productId,
+            location: item.payload['location']?.toString(),
+            expiredDate: item.payload['expiredDate']?.toString(),
+          );
+        }
+        await RakLocalDb.instance.removePendingSync(item.id);
+      } catch (_) {
+        break;
+      }
+    }
+    final remaining = await RakLocalDb.instance.getPendingSyncs();
+    if (mounted) setState(() => _pendingSyncCount = remaining.length);
   }
 
   Future<void> _syncCatalog({bool silent = false}) async {
     if (_syncing) return;
     setState(() => _syncing = true);
     try {
+      await _flushOfflineQueue();
       final res = await _api.fetchCatalog();
       await RakLocalDb.instance.saveCatalog(products: res.products, warehouses: res.warehouses);
       if (!mounted) return;
+      final now = TimeOfDay.now();
       setState(() {
         _products = res.products;
         _warehouses = res.warehouses;
+        _lastSyncText = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
         if (_selectedProduct != null) {
           final updated = res.products.where((p) => p.id == _selectedProduct!.id).firstOrNull;
           if (updated != null) _selectedProduct = updated;
@@ -88,6 +163,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _showSnack(String msg, {bool isError = false}) {
     if (!mounted) return;
+    if (isError && _settings.hapticEnabled) {
+      HapticFeedback.heavyImpact();
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
@@ -98,15 +176,26 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _onProductUpdated(RakProduct updated) async {
     await RakLocalDb.instance.upsertProduct(updated);
+    final remaining = await RakLocalDb.instance.getPendingSyncs();
     if (!mounted) return;
     setState(() {
       _products = _products.map((p) => p.id == updated.id ? updated : p).toList();
       if (_selectedProduct?.id == updated.id) _selectedProduct = updated;
+      _pendingSyncCount = remaining.length;
     });
   }
 
+  Future<void> _incrementProgress(String field) async {
+    final next = await DailyProgress.increment(field);
+    if (mounted) setState(() => _progress = next);
+  }
+
   Future<void> _quickGlobalScan() async {
-    final code = await BarcodeScannerDialog.scan(context);
+    final code = await BarcodeScannerDialog.scan(
+      context,
+      autoTorch: _settings.autoTorch,
+      hapticEnabled: _settings.hapticEnabled,
+    );
     if (code == null || code.isEmpty || !mounted) return;
 
     RakProduct? matched;
@@ -117,8 +206,21 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
 
+    if (matched == null && _settings.hapticEnabled) {
+      HapticFeedback.heavyImpact();
+    }
+
+    if (matched != null && _settings.scanAction == 'daily_check') {
+      setState(() {
+        _tabIndex = 1;
+        _dailyCheckTarget = matched;
+      });
+      return;
+    }
+
     setState(() {
       _tabIndex = 0;
+      _forceViewOnly = _settings.scanAction == 'view';
       if (matched != null) {
         _selectedProduct = matched;
         _unfoundScannedCode = null;
@@ -134,6 +236,28 @@ class _HomeScreenState extends State<HomeScreen> {
     await prefs.remove('rak_token');
     if (!mounted) return;
     Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginScreen()));
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SettingsScreen(
+          baseUrl: _api.baseUrl,
+          userEmail: widget.userEmail,
+          userRole: widget.userRole,
+          productCount: _products.length,
+          pendingSyncCount: _pendingSyncCount,
+          lastSyncText: _lastSyncText,
+          warehouses: _warehouses,
+          initialSettings: _settings,
+          onSettingsChanged: (s) => setState(() => _settings = s),
+          onBaseUrlChanged: (url) => _api.baseUrl = url,
+          onSyncNow: () => _syncCatalog(),
+          onClearCache: () async => setState(() => _products = []),
+          onLogout: _logout,
+        ),
+      ),
+    );
   }
 
   @override
@@ -152,7 +276,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             const Text('Admin Rak & Produk', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
             Text(
-              '${widget.userEmail} · ${_isAdmin ? 'Admin' : 'Staf Gudang'}',
+              '${widget.userEmail} · ${_isAdmin ? 'Admin' : 'Staf'}${_pendingSyncCount > 0 ? ' · $_pendingSyncCount antrean' : ''}',
               style: const TextStyle(fontSize: 11, color: Colors.white70),
             ),
           ],
@@ -163,12 +287,16 @@ class _HomeScreenState extends State<HomeScreen> {
             tooltip: 'Sinkronkan Katalog',
             icon: _syncing
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : const Icon(Icons.sync),
+                : Badge(
+                    isLabelVisible: _pendingSyncCount > 0,
+                    label: Text('$_pendingSyncCount'),
+                    child: const Icon(Icons.sync),
+                  ),
           ),
           IconButton(
-            onPressed: _logout,
-            tooltip: 'Keluar',
-            icon: const Icon(Icons.logout),
+            onPressed: _openSettings,
+            tooltip: 'Pengaturan',
+            icon: const Icon(Icons.settings),
           ),
         ],
       ),
@@ -178,6 +306,8 @@ class _HomeScreenState extends State<HomeScreen> {
           TabScanEdit(
             api: _api,
             isAdmin: _isAdmin,
+            settings: _settings,
+            initialViewOnly: _forceViewOnly,
             products: _products,
             warehouses: _warehouses,
             knownLocations: knownLocations,
@@ -189,17 +319,23 @@ class _HomeScreenState extends State<HomeScreen> {
             }),
             onClearUnfound: () => setState(() => _unfoundScannedCode = null),
             onProductUpdated: _onProductUpdated,
+            onProgressIncrement: _incrementProgress,
             onShowSnack: _showSnack,
           ),
           TabDailyCheck(
             api: _api,
+            settings: _settings,
             products: _products,
             warehouses: _warehouses,
+            targetProduct: _dailyCheckTarget,
+            onTargetConsumed: () => setState(() => _dailyCheckTarget = null),
             onProductUpdated: _onProductUpdated,
+            onProgressIncrement: () => _incrementProgress('check'),
             onShowSnack: _showSnack,
           ),
           TabAudit(
             products: _products,
+            progress: _progress,
             onOpenProduct: (p) => setState(() {
               _selectedProduct = p;
               _unfoundScannedCode = null;
@@ -241,4 +377,3 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
-

@@ -1,13 +1,27 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 class BarcodeScannerDialog extends StatefulWidget {
-  const BarcodeScannerDialog({super.key, this.title = 'Scan Barcode Produk'});
-  final String title;
+  const BarcodeScannerDialog({
+    super.key,
+    this.title = 'Scan Barcode Produk',
+    this.autoTorch = false,
+    this.hapticEnabled = true,
+  });
 
-  static Future<String?> scan(BuildContext context, {String title = 'Scan Barcode Produk'}) async {
+  final String title;
+  final bool autoTorch;
+  final bool hapticEnabled;
+
+  static Future<String?> scan(
+    BuildContext context, {
+    String title = 'Scan Barcode Produk',
+    bool autoTorch = false,
+    bool hapticEnabled = true,
+  }) async {
     if (!Platform.isAndroid && !Platform.isIOS) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Kamera scanner hanya tersedia di Android/iOS.')),
@@ -19,7 +33,11 @@ class BarcodeScannerDialog extends StatefulWidget {
         opaque: false,
         barrierDismissible: true,
         barrierColor: Colors.black54,
-        pageBuilder: (_, __, ___) => BarcodeScannerDialog(title: title),
+        pageBuilder: (_, __, ___) => BarcodeScannerDialog(
+          title: title,
+          autoTorch: autoTorch,
+          hapticEnabled: hapticEnabled,
+        ),
       ),
     );
   }
@@ -55,6 +73,7 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog> {
         _ctrl = MobileScannerController(
           detectionSpeed: DetectionSpeed.noDuplicates,
           facing: CameraFacing.back,
+          torchEnabled: widget.autoTorch,
           formats: const [BarcodeFormat.all],
         );
         setState(() {
@@ -89,6 +108,7 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog> {
     final code = _manualCtrl.text.trim();
     if (code.isNotEmpty && !_handled) {
       _handled = true;
+      if (widget.hapticEnabled) HapticFeedback.mediumImpact();
       Navigator.of(context).pop(code);
     }
   }
@@ -216,6 +236,7 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog> {
                                       final code = barcode.rawValue?.trim();
                                       if (code != null && code.isNotEmpty) {
                                         _handled = true;
+                                        if (widget.hapticEnabled) HapticFeedback.mediumImpact();
                                         Navigator.of(context).pop(code);
                                         break;
                                       }
@@ -267,4 +288,3 @@ class _BarcodeScannerDialogState extends State<BarcodeScannerDialog> {
     );
   }
 }
-

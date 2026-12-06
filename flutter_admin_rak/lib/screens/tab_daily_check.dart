@@ -1,22 +1,33 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/rak_models.dart';
+import '../models/rak_settings.dart';
 import '../services/rak_api_service.dart';
+import '../services/rak_local_db.dart';
 import '../widgets/barcode_scanner_dialog.dart';
 
 class TabDailyCheck extends StatefulWidget {
   const TabDailyCheck({
     super.key,
     required this.api,
+    required this.settings,
     required this.products,
     required this.warehouses,
+    required this.targetProduct,
+    required this.onTargetConsumed,
     required this.onProductUpdated,
+    required this.onProgressIncrement,
     required this.onShowSnack,
   });
 
   final RakApiService api;
+  final RakSettings settings;
   final List<RakProduct> products;
   final List<RakWarehouse> warehouses;
+  final RakProduct? targetProduct;
+  final VoidCallback onTargetConsumed;
   final Future<void> Function(RakProduct) onProductUpdated;
+  final Future<void> Function() onProgressIncrement;
   final void Function(String, {bool isError}) onShowSnack;
 
   @override
@@ -25,7 +36,7 @@ class TabDailyCheck extends StatefulWidget {
 
 class _TabDailyCheckState extends State<TabDailyCheck> {
   String _warehouseId = 'gudang-utama';
-  String _filter = 'unchecked'; // unchecked | checked | diff | low
+  String _filter = 'unchecked';
   String _search = '';
   final _searchCtrl = TextEditingController();
   Map<String, DailyCheckStatus> _checkedMap = {};
@@ -34,7 +45,24 @@ class _TabDailyCheckState extends State<TabDailyCheck> {
   @override
   void initState() {
     super.initState();
+    _warehouseId = widget.settings.defaultWarehouseId;
     _loadStatus();
+  }
+
+  @override
+  void didUpdateWidget(covariant TabDailyCheck oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settings.defaultWarehouseId != widget.settings.defaultWarehouseId) {
+      _warehouseId = widget.settings.defaultWarehouseId;
+      _loadStatus();
+    }
+    if (widget.targetProduct != null && widget.targetProduct != oldWidget.targetProduct) {
+      final target = widget.targetProduct!;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        widget.onTargetConsumed();
+        if (mounted) _openPhysicalCountSheet(target);
+      });
+    }
   }
 
   @override
@@ -56,7 +84,12 @@ class _TabDailyCheckState extends State<TabDailyCheck> {
   }
 
   Future<void> _scanAndCheck() async {
-    final code = await BarcodeScannerDialog.scan(context, title: 'Scan Daily Check Stok');
+    final code = await BarcodeScannerDialog.scan(
+      context,
+      title: 'Scan Daily Check Stok',
+      autoTorch: widget.settings.autoTorch,
+      hapticEnabled: widget.settings.hapticEnabled,
+    );
     if (code == null || code.isEmpty || !mounted) return;
 
     RakProduct? matched;
@@ -175,6 +208,8 @@ class _TabDailyCheckState extends State<TabDailyCheck> {
                       ? null
                       : () async {
                           setModal(() => submitting = true);
+                          final nextMap = Map<String, double>.from(p.stockByWarehouse);
+                          nextMap[_warehouseId] = physical;
                           try {
                             final res = await widget.api.submitDailyCheck(
                               productId: p.id,
@@ -182,19 +217,25 @@ class _TabDailyCheckState extends State<TabDailyCheck> {
                               physicalStock: physical,
                               notes: noteCtrl.text.trim(),
                             );
-                            final nextMap = Map<String, double>.from(p.stockByWarehouse);
-                            nextMap[_warehouseId] = physical;
                             await widget.onProductUpdated(
                               p.copyWith(stock: res.totalStock, stockByWarehouse: nextMap),
                             );
-                            if (mounted) {
-                              setState(() => _checkedMap[p.id] = res.status);
-                            }
+                            await widget.onProgressIncrement();
+                            if (mounted) setState(() => _checkedMap[p.id] = res.status);
                             if (ctx.mounted) Navigator.pop(ctx);
                             widget.onShowSnack('Daily Check "${p.name}" tersimpan');
+                          } on SocketException catch (_) {
+                            await _saveOfflineCheck(p, nextMap, physical, diff, noteCtrl.text.trim());
+                            if (ctx.mounted) Navigator.pop(ctx);
                           } catch (e) {
-                            setModal(() => submitting = false);
-                            widget.onShowSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+                            final msg = e.toString().replaceFirst('Exception: ', '');
+                            if (msg.toLowerCase().contains('clientexception') || msg.toLowerCase().contains('failed host lookup')) {
+                              await _saveOfflineCheck(p, nextMap, physical, diff, noteCtrl.text.trim());
+                              if (ctx.mounted) Navigator.pop(ctx);
+                            } else {
+                              setModal(() => submitting = false);
+                              widget.onShowSnack(msg, isError: true);
+                            }
                           }
                         },
                   child: Text(submitting ? 'Menyimpan...' : 'Simpan Daily Check'),
@@ -205,6 +246,37 @@ class _TabDailyCheckState extends State<TabDailyCheck> {
         },
       ),
     );
+  }
+
+  Future<void> _saveOfflineCheck(
+    RakProduct p,
+    Map<String, double> nextMap,
+    double physical,
+    double diff,
+    String notes,
+  ) async {
+    await RakLocalDb.instance.enqueueSync(
+      actionType: 'daily_check',
+      productId: p.id,
+      payload: {
+        'warehouseId': _warehouseId,
+        'physicalStock': physical,
+        'notes': notes,
+      },
+    );
+    await widget.onProductUpdated(p.copyWith(stockByWarehouse: nextMap));
+    await widget.onProgressIncrement();
+    if (mounted) {
+      setState(() {
+        _checkedMap[p.id] = DailyCheckStatus(
+          physicalStock: physical,
+          diff: diff,
+          checkedAt: DateTime.now().toIso8601String(),
+          checkedBy: 'Antrean Offline',
+        );
+      });
+    }
+    widget.onShowSnack('Offline: Hasil cek "${p.name}" masuk antrean sinkron');
   }
 
   @override
@@ -238,15 +310,13 @@ class _TabDailyCheckState extends State<TabDailyCheck> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: _warehouseId,
+                      initialValue: _warehouseId,
                       isDense: true,
                       decoration: InputDecoration(
                         labelText: 'Gudang',
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       ),
-                      items: whList
-                          .map((w) => DropdownMenuItem(value: w.id, child: Text(w.name)))
-                          .toList(),
+                      items: whList.map((w) => DropdownMenuItem(value: w.id, child: Text(w.name))).toList(),
                       onChanged: (v) {
                         if (v != null) {
                           setState(() => _warehouseId = v);
@@ -341,4 +411,3 @@ class _TabDailyCheckState extends State<TabDailyCheck> {
     );
   }
 }
-

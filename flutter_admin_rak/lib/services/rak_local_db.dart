@@ -1,7 +1,24 @@
+import 'dart:convert';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../models/rak_models.dart';
+
+class PendingSyncItem {
+  final int id;
+  final String actionType; // 'daily_check' | 'update_details' | 'update_barcode'
+  final String productId;
+  final Map<String, dynamic> payload;
+  final String createdAt;
+
+  const PendingSyncItem({
+    required this.id,
+    required this.actionType,
+    required this.productId,
+    required this.payload,
+    required this.createdAt,
+  });
+}
 
 class RakLocalDb {
   RakLocalDb._();
@@ -18,7 +35,7 @@ class RakLocalDb {
     _db = await databaseFactory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onCreate: (db, version) async {
           await db.execute('''
             CREATE TABLE products (
@@ -49,6 +66,28 @@ class RakLocalDb {
               is_main INTEGER
             )
           ''');
+          await db.execute('''
+            CREATE TABLE sync_queue (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              action_type TEXT NOT NULL,
+              product_id TEXT NOT NULL,
+              payload_json TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            )
+          ''');
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await db.execute('''
+              CREATE TABLE IF NOT EXISTS sync_queue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                action_type TEXT NOT NULL,
+                product_id TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+              )
+            ''');
+          }
         },
       ),
     );
@@ -96,5 +135,43 @@ class RakLocalDb {
           .toList(),
     );
   }
-}
 
+  Future<void> enqueueSync({
+    required String actionType,
+    required String productId,
+    required Map<String, dynamic> payload,
+  }) async {
+    final db = await database;
+    await db.insert('sync_queue', {
+      'action_type': actionType,
+      'product_id': productId,
+      'payload_json': jsonEncode(payload),
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  Future<List<PendingSyncItem>> getPendingSyncs() async {
+    final db = await database;
+    final rows = await db.query('sync_queue', orderBy: 'id ASC');
+    return rows
+        .map((r) => PendingSyncItem(
+              id: (r['id'] as num).toInt(),
+              actionType: r['action_type'].toString(),
+              productId: r['product_id'].toString(),
+              payload: Map<String, dynamic>.from(jsonDecode(r['payload_json'].toString()) as Map),
+              createdAt: r['created_at'].toString(),
+            ))
+        .toList();
+  }
+
+  Future<void> removePendingSync(int id) async {
+    final db = await database;
+    await db.delete('sync_queue', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> clearAllCache() async {
+    final db = await database;
+    await db.delete('products');
+    await db.delete('warehouses');
+  }
+}
