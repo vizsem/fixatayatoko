@@ -27,6 +27,7 @@ import {
   syncParentNameToChildrenAction,
   updateProduct,
 } from '@/lib/actions/product.actions';
+import { updateProductExpiryDate } from '@/lib/actions/inventory.actions';
 
 
 import Link from 'next/link';
@@ -437,7 +438,25 @@ export default function AdminProducts() {
   const [editingCell, setEditingCell] = useState<{ id: string; field: 'name' | 'price' } | null>(null);
   const [editingValue, setEditingValue] = useState('');
   const [savingCell, setSavingCell] = useState<string | null>(null);
-  const [localOverrides, setLocalOverrides] = useState<Record<string, { name?: string; priceEcer?: number }>>({});
+  const [localOverrides, setLocalOverrides] = useState<Record<string, { name?: string; priceEcer?: number; expired_date?: string }>>({});
+  const [quickExpEdit, setQuickExpEdit] = useState<{ id: string; value: string } | null>(null);
+  const [savingQuickExp, setSavingQuickExp] = useState(false);
+
+  const handleSaveQuickExp = async (productId: string, dateVal: string) => {
+    setSavingQuickExp(true);
+    const res = await updateProductExpiryDate(productId, dateVal || null);
+    setSavingQuickExp(false);
+    if (res.success) {
+      setLocalOverrides((prev) => ({
+        ...prev,
+        [productId]: { ...prev[productId], expired_date: dateVal || '' },
+      }));
+      setQuickExpEdit(null);
+      notify.admin.success(dateVal ? 'Tanggal expired diperbarui' : 'Tanggal expired dihapus');
+    } else {
+      notify.admin.error(res.error || 'Gagal memperbarui expired');
+    }
+  };
 
   const handleStartInlineEdit = (id: string, field: 'name' | 'price', currentVal: string | number, e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -694,11 +713,13 @@ export default function AdminProducts() {
       const override = localOverrides[p.id];
       const overriddenName = override?.name !== undefined ? override.name : p.name;
       const overriddenPrice = override?.priceEcer !== undefined ? override.priceEcer : p.priceEcer;
+      const overriddenExp = override?.expired_date !== undefined ? override.expired_date : p.expired_date;
       return {
         ...p,
         name: overriddenName,
         priceEcer: overriddenPrice,
         price: overriddenPrice ?? p.price,
+        expired_date: overriddenExp,
         parentId,
         brand: brand || p.brand,
       } as ProductRow;
@@ -2385,12 +2406,43 @@ export default function AdminProducts() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-col">
-                      <p className={`text-[11px] font-black uppercase tracking-tight flex items-center gap-1 ${isExpired ? 'text-red-500' : 'text-gray-400'}`}>
-                        {isExpired && <AlertTriangle size={9} className="animate-pulse" />}
-                        Exp: {p.expired_date || '-'}
-                      </p>
+                      {quickExpEdit?.id === p.id ? (
+                        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="date"
+                            value={quickExpEdit.value}
+                            onChange={(e) => setQuickExpEdit({ id: p.id, value: e.target.value })}
+                            className="text-[11px] font-bold border border-amber-300 rounded-lg px-1.5 py-0.5 bg-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingQuickExp}
+                            onClick={() => handleSaveQuickExp(p.id, quickExpEdit.value)}
+                            className="px-1.5 py-0.5 bg-amber-600 text-white rounded text-[10px] font-bold disabled:opacity-50"
+                          >✓</button>
+                          <button
+                            type="button"
+                            onClick={() => setQuickExpEdit(null)}
+                            className="px-1.5 py-0.5 bg-gray-200 text-gray-700 rounded text-[10px] font-bold"
+                          >✕</button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setQuickExpEdit({ id: p.id, value: (p.expired_date || p.expiredDate || '').slice(0, 10) });
+                          }}
+                          className={`text-[11px] font-black uppercase tracking-tight inline-flex items-center gap-1 hover:underline ${isExpired ? 'text-red-500' : 'text-gray-500'}`}
+                          title="Klik untuk edit cepat tanggal expired"
+                        >
+                          {isExpired && <AlertTriangle size={9} className="animate-pulse" />}
+                          <span>Exp: {p.expired_date || '-'}</span>
+                          <Edit size={9} className="text-amber-600" />
+                        </button>
+                      )}
                     </div>
                     <div className="flex items-center gap-1 relative" data-action-menu>
                       <button 
@@ -3013,10 +3065,43 @@ export default function AdminProducts() {
                           <p className="text-[11px] font-medium text-gray-500">
                             Masuk: {p.tgl_masuk || p.createdAt ? (p.createdAt?.toDate ? p.createdAt.toDate().toLocaleDateString('id-ID') : new Date(p.createdAt).toLocaleDateString('id-ID')) : '-'}
                           </p>
-                          <p className={`text-[11px] font-bold uppercase flex items-center gap-1 ${isExpired ? 'text-red-500' : 'text-gray-400'}`}>
-                            {isExpired && <AlertTriangle size={10} className="animate-pulse" />} 
-                            Exp: {p.expired_date || p.expiredDate || p.Expired_Default || '-'}
-                          </p>
+                          {quickExpEdit?.id === p.id ? (
+                            <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="date"
+                                value={quickExpEdit.value}
+                                onChange={(e) => setQuickExpEdit({ id: p.id, value: e.target.value })}
+                                className="text-[11px] font-bold border border-amber-300 rounded px-1 py-0.5 bg-white"
+                              />
+                              <button
+                                type="button"
+                                disabled={savingQuickExp}
+                                onClick={() => handleSaveQuickExp(p.id, quickExpEdit.value)}
+                                className="w-5 h-5 bg-amber-600 text-white rounded flex items-center justify-center text-[10px] font-bold disabled:opacity-50"
+                                title="Simpan Expired"
+                              >✓</button>
+                              <button
+                                type="button"
+                                onClick={() => setQuickExpEdit(null)}
+                                className="w-5 h-5 bg-gray-200 text-gray-600 rounded flex items-center justify-center text-[10px]"
+                                title="Batal"
+                              >✕</button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setQuickExpEdit({ id: p.id, value: (p.expired_date || p.expiredDate || p.Expired_Default || '').slice(0, 10) });
+                              }}
+                              className={`text-[11px] font-bold uppercase inline-flex items-center gap-1 hover:underline text-left ${isExpired ? 'text-red-500' : 'text-gray-400 hover:text-amber-700'}`}
+                              title="Klik untuk edit cepat tanggal expired"
+                            >
+                              {isExpired && <AlertTriangle size={10} className="animate-pulse" />}
+                              <span>Exp: {p.expired_date || p.expiredDate || p.Expired_Default || '-'}</span>
+                              <Edit size={10} className="text-amber-600" />
+                            </button>
+                          )}
                         </div>
                       </td>
 

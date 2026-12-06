@@ -6,9 +6,9 @@ import notify from '@/lib/notify';
 import {
   Package, Search, AlertTriangle, Warehouse, TrendingDown,
   ArrowDown, ArrowUp, RefreshCw, Filter, BarChart2, CheckCircle, XCircle, Ban,
-  DollarSign, Camera, Download, X
+  DollarSign, Camera, Download, X, Calendar
 } from 'lucide-react';
-import { getInventoryBatches, getLowStockProducts, getInventoryMovements, adjustStock, getWarehouses } from '@/lib/actions/inventory.actions';
+import { getInventoryBatches, getLowStockProducts, getInventoryMovements, adjustStock, getWarehouses, updateProductExpiryDate } from '@/lib/actions/inventory.actions';
 import HppCalculatorModal from '@/components/admin/inventory/HppCalculatorModal';
 import CameraBarcodeScannerModal from '@/components/scanner/CameraBarcodeScannerModal';
 
@@ -70,6 +70,7 @@ export default function AdminInventory() {
   const [adjustForm, setAdjustForm] = useState<{ productId: string; warehouseId: string; quantity: string | number; notes: string }>({ productId: '', warehouseId: '', quantity: '', notes: '' });
   const [saving, setSaving] = useState(false);
   const [quickAdjust, setQuickAdjust] = useState<{ batchId: string; value: string } | null>(null);
+  const [quickExp, setQuickExp] = useState<{ batchId: string; productId: string; value: string } | null>(null);
   const [hppModalOpen, setHppModalOpen] = useState(false);
 
   // Pagination state
@@ -282,6 +283,19 @@ export default function AdminInventory() {
       notify.error(result.error || 'Gagal menyesuaikan stok');
     }
     setSaving(false);
+  };
+
+  const handleSaveQuickExp = async (productId: string, dateVal: string) => {
+    setSaving(true);
+    const res = await updateProductExpiryDate(productId, dateVal || null);
+    setSaving(false);
+    if (res.success) {
+      notify.success(dateVal ? 'Tanggal expired diperbarui' : 'Tanggal expired dihapus');
+      setQuickExp(null);
+      await load();
+    } else {
+      notify.error(res.error || 'Gagal memperbarui expired');
+    }
   };
 
   const totalBatchQty = batches.reduce((sum, b) => sum + b.quantity, 0);
@@ -546,8 +560,28 @@ export default function AdminInventory() {
                               </div>
                             </div>
 
-                            <div className="pt-1">
-                              {quickAdjust?.batchId === b.id ? (
+                            <div className="pt-1 space-y-1.5">
+                              {quickExp?.batchId === b.id ? (
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="date"
+                                    className="flex-1 text-xs border border-amber-300 rounded-xl px-2.5 py-1.5 bg-white font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                    value={quickExp!.value}
+                                    onChange={e => setQuickExp(q => q ? { ...q, value: e.target.value } : null)}
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() => handleSaveQuickExp(b.product.id, quickExp!.value)}
+                                    className="px-2.5 py-1.5 bg-amber-600 text-white rounded-xl text-xs font-bold hover:bg-amber-700 disabled:opacity-50"
+                                  >Simpan</button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setQuickExp(null)}
+                                    className="px-2 py-1.5 bg-gray-200 text-gray-700 rounded-xl text-xs font-bold"
+                                  >Batal</button>
+                                </div>
+                              ) : quickAdjust?.batchId === b.id ? (
                                 <div className="flex items-center gap-1.5">
                                   <input
                                     type="number"
@@ -587,12 +621,26 @@ export default function AdminInventory() {
                                   <button onClick={() => setQuickAdjust(null)} className="px-2.5 py-1.5 bg-gray-200 text-gray-700 rounded-xl text-xs font-bold">Batal</button>
                                 </div>
                               ) : (
-                                <button
-                                  onClick={() => setQuickAdjust({ batchId: b.id, value: '' })}
-                                  className="w-full py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold hover:bg-blue-600 hover:text-white transition-all"
-                                >
-                                  ± Sesuaikan Stok Batch
-                                </button>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setQuickAdjust({ batchId: b.id, value: '' })}
+                                    className="py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold hover:bg-blue-600 hover:text-white transition-all"
+                                  >
+                                    ± Adjust Stok
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setQuickExp({
+                                      batchId: b.id,
+                                      productId: b.product.id,
+                                      value: b.expiryDate ? new Date(b.expiryDate).toISOString().slice(0, 10) : '',
+                                    })}
+                                    className="py-2 bg-amber-50 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold hover:bg-amber-600 hover:text-white transition-all flex items-center justify-center gap-1"
+                                  >
+                                    <Calendar size={12} /> {b.expiryDate ? 'Edit Exp' : 'Set Exp'}
+                                  </button>
+                                </div>
                               )}
                             </div>
                           </div>
@@ -661,12 +709,50 @@ export default function AdminInventory() {
                                 ) : <span className="text-gray-400">—</span>}
                               </td>
                               <td className="p-3 text-xs">
-                                {b.expiryDate ? (
-                                  <span className={`font-bold ${isExpired ? 'text-red-600' : isExpiringSoon ? 'text-amber-600' : 'text-gray-600'}`}>
-                                    {isExpired ? '⚠️ ' : isExpiringSoon ? '⏰ ' : ''}
-                                    {new Date(b.expiryDate).toLocaleDateString('id-ID')}
-                                  </span>
-                                ) : <span className="text-gray-400">—</span>}
+                                {quickExp?.batchId === b.id ? (
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="date"
+                                      className="text-xs border border-amber-300 rounded-lg px-1.5 py-1 bg-white font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                      value={quickExp!.value}
+                                      onChange={e => setQuickExp(q => q ? { ...q, value: e.target.value } : null)}
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={saving}
+                                      onClick={() => handleSaveQuickExp(b.product.id, quickExp!.value)}
+                                      className="w-6 h-6 bg-amber-600 text-white rounded-lg flex items-center justify-center hover:bg-amber-700 text-xs font-bold disabled:opacity-50"
+                                      title="Simpan Expired"
+                                    >✓</button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setQuickExp(null)}
+                                      className="w-6 h-6 bg-gray-200 text-gray-600 rounded-lg flex items-center justify-center hover:bg-gray-300 text-xs"
+                                      title="Batal"
+                                    >✕</button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setQuickExp({
+                                      batchId: b.id,
+                                      productId: b.product.id,
+                                      value: b.expiryDate ? new Date(b.expiryDate).toISOString().slice(0, 10) : '',
+                                    })}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-amber-50 border border-transparent hover:border-amber-200 transition-colors"
+                                    title="Klik untuk edit cepat tanggal expired"
+                                  >
+                                    {b.expiryDate ? (
+                                      <span className={`font-bold ${isExpired ? 'text-red-600' : isExpiringSoon ? 'text-amber-600' : 'text-gray-600'}`}>
+                                        {isExpired ? '⚠️ ' : isExpiringSoon ? '⏰ ' : ''}
+                                        {new Date(b.expiryDate).toLocaleDateString('id-ID')}
+                                      </span>
+                                    ) : (
+                                      <span className="text-amber-700 font-semibold">+ Set Exp</span>
+                                    )}
+                                    <Calendar size={11} className="text-amber-600 opacity-75" />
+                                  </button>
+                                )}
                               </td>
                               <td className="p-3 text-center">
                                 {quickAdjust?.batchId === b.id ? (

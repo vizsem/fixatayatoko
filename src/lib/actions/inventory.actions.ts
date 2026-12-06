@@ -299,6 +299,40 @@ export async function adjustStock(data: {
   }
 }
 
+export async function updateProductExpiryDate(productId: string, expiredDate: string | null) {
+  await requireStaff();
+  try {
+    const { data: prod, error: fetchErr } = await supabaseAdmin
+      .from('products')
+      .select('raw_data')
+      .eq('id', productId)
+      .single();
+    if (fetchErr || !prod) return { success: false, error: 'Produk tidak ditemukan' };
+
+    const raw = (prod.raw_data && typeof prod.raw_data === 'object') ? { ...prod.raw_data } : {};
+    const cleanDate = (expiredDate || '').trim();
+    if (cleanDate) {
+      raw.expiredDate = cleanDate;
+      raw.Expired = cleanDate;
+    } else {
+      delete raw.expiredDate;
+      delete raw.Expired;
+    }
+
+    const { error: updateErr } = await supabaseAdmin
+      .from('products')
+      .update({ raw_data: raw, updated_at: new Date().toISOString() })
+      .eq('id', productId);
+    if (updateErr) return { success: false, error: updateErr.message };
+
+    revalidatePath('/admin/inventory');
+    revalidatePath('/admin/products');
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Gagal memperbarui tanggal expired' };
+  }
+}
+
 export async function getWarehouses() {
   await requireStaff();
   try {
