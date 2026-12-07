@@ -1,7 +1,7 @@
 name: atayatoko_admin_rak
 description: Aplikasi Asisten Toko & Admin Rak Android untuk Barcode, Set Harga/HPP, Lokasi Rak, Label Thermal, dan Daily Check Stok.
 publish_to: 'none'
-version: 1.0.2+3
+version: 1.0.3+4
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

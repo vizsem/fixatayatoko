@@ -171,3 +171,164 @@ export async function GET(req: Request) {
   }
 }
 
+/**
+ * POST /api/pos/products
+ * Tambah produk baru cepat dari APK Admin Rak.
+ */
+export async function POST(req: Request) {
+  const auth = await authenticatePosRequest(req);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const body = await req.json();
+    const name = String(body?.name || '').trim();
+    const unit = String(body?.unit || 'PCS').trim().toUpperCase() || 'PCS';
+    const category = cleanCategoryName(String(body?.category || 'Umum').trim()) || 'Umum';
+    const barcode = String(body?.barcode || '').trim();
+    const rawSku = String(body?.sku || '').trim();
+    const price = Math.max(0, Number(body?.price || 0));
+    const costPrice = Math.max(0, Number(body?.costPrice || 0));
+    const initialStock = Math.max(0, Number(body?.initialStock || 0));
+    const location = String(body?.location || '').trim();
+    const warehouseId = String(body?.warehouseId || 'gudang-utama').trim() || 'gudang-utama';
+
+    if (!name) {
+      return NextResponse.json({ error: 'Nama produk wajib diisi' }, { status: 400 });
+    }
+
+    if (barcode) {
+      const { data: dupRows } = await supabaseAdmin
+        .from('products')
+        .select('id, name')
+        .or(
+          `barcode.eq.${barcode},raw_data->>barcode.eq.${barcode},raw_data->>Barcode.eq.${barcode},raw_data.cs.{"units":[{"barcode":"${barcode}"}]},raw_data.cs.{"units":[{"Barcode":"${barcode}"}]}`
+        )
+        .limit(2);
+
+      if (dupRows && dupRows.length > 0) {
+        const conflict = dupRows[0] as any;
+        return NextResponse.json(
+          { error: `Barcode "${barcode}" sudah dipakai oleh produk "${conflict.name || conflict.id}"` },
+          { status: 409 }
+        );
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const id = `PRD-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const sku = rawSku || `SKU-${Date.now().toString().slice(-6)}`;
+    const units = [
+      {
+        code: unit,
+        contains: 1,
+        price,
+        wholesalePrice: 0,
+        minWholesale: 0,
+        barcode,
+        tiers: [],
+      },
+    ];
+    const stockByWarehouse: Record<string, number> = { [warehouseId]: initialStock };
+    const rawData = {
+      id,
+      name,
+      Nama: name,
+      sku,
+      barcode: barcode || undefined,
+      Barcode: barcode || undefined,
+      category,
+      Kategori: category,
+      unit,
+      Satuan: unit,
+      price,
+      Ecer: price,
+      costPrice,
+      Modal: costPrice,
+      stock: initialStock,
+      Stok: initialStock,
+      stockByWarehouse,
+      Lokasi: location,
+      location,
+      units,
+      isActive: true,
+      source: 'admin_rak_apk',
+      createdBy: auth.identity.email || auth.identity.userId,
+    };
+
+    const { error: insertErr } = await supabaseAdmin.from('products').insert({
+      id,
+      name,
+      sku,
+      barcode: barcode || null,
+      category,
+      price,
+      cost_price: costPrice,
+      stock: initialStock,
+      unit,
+      is_active: true,
+      raw_data: rawData,
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+
+    if (insertErr) {
+      return NextResponse.json({ error: insertErr.message }, { status: 500 });
+    }
+
+    if (initialStock > 0) {
+      try {
+        await supabaseAdmin.from('inventory_logs').insert({
+          product_id: id,
+          product_name: name,
+          type: 'IN',
+          quantity: initialStock,
+          note: `Stok awal produk baru (${warehouseId})`,
+          created_at: nowIso,
+          raw_data: {
+            source: 'admin_rak_apk',
+            productId: id,
+            sku,
+            warehouseId,
+            quantity: initialStock,
+          },
+        });
+      } catch {
+        // Abaikan jika log opsional gagal
+      }
+    }
+
+    return NextResponse.json({
+      ok: true,
+      product: {
+        id,
+        name,
+        sku,
+        barcode: barcode || sku,
+        hasRealBarcode: Boolean(barcode),
+        category,
+        price,
+        costPrice,
+        wholesalePrice: 0,
+        minWholesale: 10,
+        stock: initialStock,
+        stockByWarehouse,
+        unit,
+        units,
+        tiers: [],
+        location,
+        expiredDate: '',
+        isHppLocked: false,
+        parentId: null,
+        variantName: null,
+        imageUrl: '',
+        updatedAt: nowIso,
+      },
+    });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || 'Gagal menambah produk baru' },
+      { status: 500 }
+    );
+  }
+}
+

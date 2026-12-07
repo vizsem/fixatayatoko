@@ -37,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _syncing = false;
   List<RakProduct> _products = [];
   List<RakWarehouse> _warehouses = [];
+  List<String> _categories = [];
   RakProduct? _selectedProduct;
   String? _unfoundScannedCode;
   RakSettings _settings = const RakSettings();
@@ -143,6 +144,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _products = res.products;
         _warehouses = res.warehouses;
+        _categories = res.categories;
         _lastSyncText = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
         if (_selectedProduct != null) {
           final updated = res.products.where((p) => p.id == _selectedProduct!.id).firstOrNull;
@@ -179,8 +181,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final remaining = await RakLocalDb.instance.getPendingSyncs();
     if (!mounted) return;
     setState(() {
-      _products = _products.map((p) => p.id == updated.id ? updated : p).toList();
-      if (_selectedProduct?.id == updated.id) _selectedProduct = updated;
+      final exists = _products.any((p) => p.id == updated.id);
+      _products = exists
+          ? _products.map((p) => p.id == updated.id ? updated : p).toList()
+          : [updated, ..._products];
+      if (_selectedProduct?.id == updated.id || !exists) _selectedProduct = updated;
       _pendingSyncCount = remaining.length;
     });
   }
@@ -297,6 +302,13 @@ class _HomeScreenState extends State<HomeScreen> {
         .toList()
       ..sort();
 
+    final knownCategories = <String>{
+      ..._categories,
+      ..._products.map((p) => p.category.trim()).where((c) => c.isNotEmpty),
+      'Umum',
+    }.toList()
+      ..sort();
+
     return Scaffold(
       appBar: AppBar(
         title: Column(
@@ -338,6 +350,7 @@ class _HomeScreenState extends State<HomeScreen> {
             initialViewOnly: _forceViewOnly,
             products: _products,
             warehouses: _warehouses,
+            categories: knownCategories,
             knownLocations: knownLocations,
             selectedProduct: _selectedProduct,
             unfoundScannedCode: _unfoundScannedCode,

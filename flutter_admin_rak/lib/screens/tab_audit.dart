@@ -21,26 +21,76 @@ class TabAudit extends StatefulWidget {
 class _TabAuditState extends State<TabAudit> {
   String _auditType = 'no_barcode';
 
+  List<({RakProduct product, String reason})> _findDuplicateBarcodes() {
+    final byCode = <String, List<({RakProduct product, String unitLabel})>>{};
+
+    void addCode(String raw, RakProduct p, String unitLabel) {
+      final tokens = raw
+          .split(RegExp(r'[,;\s]+'))
+          .map((e) => e.trim().toLowerCase())
+          .where((e) => e.isNotEmpty);
+      for (final code in tokens) {
+        byCode.putIfAbsent(code, () => []).add((product: p, unitLabel: unitLabel));
+      }
+    }
+
+    for (final p in widget.products) {
+      if (p.hasRealBarcode && p.barcode.trim().isNotEmpty) {
+        addCode(p.barcode, p, 'Utama');
+      }
+      for (final u in p.units) {
+        if (u.barcode.trim().isNotEmpty) {
+          addCode(u.barcode, p, u.code);
+        }
+      }
+    }
+
+    final result = <({RakProduct product, String reason})>[];
+    final seenProductIds = <String>{};
+
+    byCode.forEach((code, entries) {
+      final distinctIds = entries.map((e) => e.product.id).toSet();
+      if (distinctIds.length <= 1) return;
+      for (final entry in entries) {
+        if (seenProductIds.contains(entry.product.id)) continue;
+        seenProductIds.add(entry.product.id);
+        final others = entries
+            .where((e) => e.product.id != entry.product.id)
+            .map((e) => e.product.name)
+            .toSet()
+            .take(2)
+            .join(', ');
+        result.add((
+          product: entry.product,
+          reason: 'Duplikat BC "$code" (${entry.unitLabel}) · sama dengan: $others',
+        ));
+      }
+    });
+
+    return result;
+  }
+
   @override
   Widget build(BuildContext context) {
     final noBarcode = widget.products.where((p) => !p.hasRealBarcode).toList();
+    final dupBarcodes = _findDuplicateBarcodes();
     final noLocation = widget.products.where((p) => p.location.trim().isEmpty).toList();
     final incompleteUnits = widget.products.where((p) => p.incompleteUnitReason != null).toList();
     final noCost = widget.products.where((p) => p.costPrice <= 0).toList();
     final expiring = widget.products.where((p) => p.isExpiringSoon).toList();
 
-    final list = switch (_auditType) {
-      'no_barcode' => noBarcode,
-      'no_location' => noLocation,
-      'incomplete_unit' => incompleteUnits,
-      'no_cost' => noCost,
-      'expiring' => expiring,
-      _ => noBarcode,
+    final items = switch (_auditType) {
+      'no_barcode' => noBarcode.map((p) => (product: p, detail: 'SKU: ${p.sku} · Belum punya barcode')).toList(),
+      'dup_barcode' => dupBarcodes.map((d) => (product: d.product, detail: d.reason)).toList(),
+      'no_location' => noLocation.map((p) => (product: p, detail: 'SKU: ${p.sku} · Lokasi rak belum diisi')).toList(),
+      'incomplete_unit' => incompleteUnits.map((p) => (product: p, detail: p.incompleteUnitReason ?? 'Satuan belum lengkap')).toList(),
+      'no_cost' => noCost.map((p) => (product: p, detail: 'SKU: ${p.sku} · HPP masih Rp0')).toList(),
+      'expiring' => expiring.map((p) => (product: p, detail: 'Expired: ${p.expiredDate}')).toList(),
+      _ => <({RakProduct product, String detail})>[],
     };
 
     return Column(
       children: [
-        // Progres Kerja Hari Ini
         Container(
           width: double.infinity,
           color: const Color(0xFF0F766E),
@@ -77,6 +127,8 @@ class _TabAuditState extends State<TabAudit> {
               children: [
                 _auditChip('no_barcode', 'Tanpa Barcode (${noBarcode.length})'),
                 const SizedBox(width: 6),
+                _auditChip('dup_barcode', 'Barcode Duplikat (${dupBarcodes.length})'),
+                const SizedBox(width: 6),
                 _auditChip('no_location', 'Tanpa Rak (${noLocation.length})'),
                 const SizedBox(width: 6),
                 _auditChip('incomplete_unit', 'Satuan Belum Lengkap (${incompleteUnits.length})'),
@@ -89,32 +141,32 @@ class _TabAuditState extends State<TabAudit> {
           ),
         ),
         Expanded(
-          child: list.isEmpty
+          child: items.isEmpty
               ? const Center(child: Text('Semua data pada kategori audit ini sudah lengkap!'))
               : ListView.separated(
                   padding: const EdgeInsets.all(12),
-                  itemCount: list.length,
+                  itemCount: items.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (_, idx) {
-                    final p = list[idx];
-                    final detail = switch (_auditType) {
-                      'no_barcode' => 'SKU: ${p.sku} · Belum punya barcode',
-                      'no_location' => 'SKU: ${p.sku} · Lokasi rak belum diisi',
-                      'incomplete_unit' => p.incompleteUnitReason ?? 'Satuan belum lengkap',
-                      'no_cost' => 'SKU: ${p.sku} · HPP masih Rp0',
-                      'expiring' => 'Expired: ${p.expiredDate}',
-                      _ => p.sku,
-                    };
+                    final item = items[idx];
+                    final isDup = _auditType == 'dup_barcode';
                     return Card(
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(color: Colors.orange.shade200),
+                        side: BorderSide(color: isDup ? Colors.red.shade200 : Colors.orange.shade200),
                       ),
                       child: ListTile(
-                        onTap: () => widget.onOpenProduct(p),
-                        title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                        subtitle: Text(detail, style: TextStyle(fontSize: 12, color: Colors.orange.shade900, fontWeight: FontWeight.w600)),
+                        onTap: () => widget.onOpenProduct(item.product),
+                        title: Text(item.product.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        subtitle: Text(
+                          item.detail,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isDup ? Colors.red.shade800 : Colors.orange.shade900,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                         trailing: const Icon(Icons.edit_note, color: Color(0xFF0F766E)),
                       ),
                     );

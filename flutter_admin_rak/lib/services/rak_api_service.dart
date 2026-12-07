@@ -38,7 +38,7 @@ class RakApiService {
     );
   }
 
-  Future<({List<RakProduct> products, List<RakWarehouse> warehouses})> fetchCatalog() async {
+  Future<({List<RakProduct> products, List<RakWarehouse> warehouses, List<String> categories})> fetchCatalog() async {
     final res = await http.get(
       Uri.parse('$_cleanBase/api/pos/products'),
       headers: _headers,
@@ -53,7 +53,46 @@ class RakApiService {
     final whs = (body['warehouses'] as List<dynamic>? ?? [])
         .map((e) => RakWarehouse.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
-    return (products: prods, warehouses: whs);
+    final cats = (body['categories'] as List<dynamic>? ?? [])
+        .map((e) => (Map<String, dynamic>.from(e as Map)['name'] ?? '').toString().trim())
+        .where((name) => name.isNotEmpty)
+        .toList();
+    return (products: prods, warehouses: whs, categories: cats);
+  }
+
+  Future<RakProduct> createProduct({
+    required String name,
+    required String unit,
+    required String category,
+    String barcode = '',
+    String sku = '',
+    double price = 0,
+    double costPrice = 0,
+    double initialStock = 0,
+    String location = '',
+    String warehouseId = 'gudang-utama',
+  }) async {
+    final res = await http.post(
+      Uri.parse('$_cleanBase/api/pos/products'),
+      headers: _headers,
+      body: jsonEncode({
+        'name': name.trim(),
+        'unit': unit.trim().toUpperCase(),
+        'category': category.trim(),
+        'barcode': barcode.trim(),
+        'sku': sku.trim(),
+        'price': price,
+        'costPrice': costPrice,
+        'initialStock': initialStock,
+        'location': location.trim(),
+        'warehouseId': warehouseId,
+      }),
+    );
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode != 200 || body['ok'] != true) {
+      throw Exception(body['error'] ?? 'Gagal menambah produk (${res.statusCode})');
+    }
+    return RakProduct.fromJson(Map<String, dynamic>.from(body['product'] as Map));
   }
 
   Future<RakProduct?> lookupByBarcode(String barcode) async {

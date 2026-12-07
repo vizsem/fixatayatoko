@@ -17,6 +17,7 @@ class TabScanEdit extends StatefulWidget {
     required this.initialViewOnly,
     required this.products,
     required this.warehouses,
+    required this.categories,
     required this.knownLocations,
     required this.selectedProduct,
     required this.unfoundScannedCode,
@@ -33,6 +34,7 @@ class TabScanEdit extends StatefulWidget {
   final bool initialViewOnly;
   final List<RakProduct> products;
   final List<RakWarehouse> warehouses;
+  final List<String> categories;
   final List<String> knownLocations;
   final RakProduct? selectedProduct;
   final String? unfoundScannedCode;
@@ -262,9 +264,9 @@ class _TabScanEditState extends State<TabScanEdit> {
       firstDate: DateTime(now.year - 1),
       lastDate: DateTime(now.year + 10),
     );
-    if (picked != null) {
-      setState(() => _expCtrl.text = picked.toIso8601String().substring(0, 10));
-    }
+        if (mounted) {
+          setState(() => _expCtrl.text = picked.toIso8601String().substring(0, 10));
+        }
   }
 
   Future<void> _openUnfoundLinkerDialog(String code) async {
@@ -388,6 +390,261 @@ class _TabScanEditState extends State<TabScanEdit> {
     );
   }
 
+  Future<void> _openQuickAddSheet({String? initialBarcode}) async {
+    final nameCtrl = TextEditingController();
+    final bcCtrl = TextEditingController(text: initialBarcode ?? '');
+    final skuCtrl = TextEditingController();
+    final unitCtrl = TextEditingController(text: 'PCS');
+    final costCtrl = TextEditingController();
+    final priceCtrl = TextEditingController();
+    final stockCtrl = TextEditingController(text: '0');
+    final locCtrl = TextEditingController();
+    final cats = widget.categories.isNotEmpty ? widget.categories : ['Umum'];
+    String selectedCat = cats.first;
+    bool submitting = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.add_box_outlined, color: Color(0xFF0F766E)),
+                      const SizedBox(width: 8),
+                      const Expanded(child: Text('Tambah Produk Baru Cepat', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900))),
+                      IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: nameCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      labelText: 'Nama Produk *',
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: bcCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'Barcode (opsional)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton.filledTonal(
+                        onPressed: () async {
+                          final code = await BarcodeScannerDialog.scan(
+                            context,
+                            title: 'Scan Barcode Produk Baru',
+                            autoTorch: widget.settings.autoTorch,
+                            hapticEnabled: widget.settings.hapticEnabled,
+                          );
+                          if (code != null && code.isNotEmpty) {
+                            setModal(() => bcCtrl.text = code);
+                          }
+                        },
+                        icon: const Icon(Icons.qr_code_scanner, size: 18),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: skuCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'SKU (auto)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: cats.contains(selectedCat) ? selectedCat : cats.first,
+                          isDense: true,
+                          decoration: InputDecoration(
+                            labelText: 'Kategori *',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          items: cats.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
+                          onChanged: (v) {
+                            if (v != null) setModal(() => selectedCat = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: unitCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: InputDecoration(
+                            labelText: 'Satuan *',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: ['PCS', 'RTG', 'PACK', 'DUS', 'BTL', 'KG'].map((u) => ActionChip(
+                          label: Text(u, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          onPressed: () => setModal(() => unitCtrl.text = u),
+                        )).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: costCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'HPP / Modal',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: priceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'Harga Ecer *',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: widget.settings.marginPresets.map((pct) => ActionChip(
+                          label: Text('+${pct.toInt()}%', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          onPressed: () {
+                            final cost = _numVal(costCtrl.text);
+                            if (cost > 0) {
+                              final pVal = ((cost * (1 + pct / 100)) / 100).round() * 100;
+                              setModal(() => priceCtrl.text = pVal.toString());
+                            }
+                          },
+                        )).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: stockCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'Stok Awal',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: locCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: InputDecoration(
+                            labelText: 'Lokasi Rak (opsional)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (widget.knownLocations.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      children: widget.knownLocations.take(6).map((loc) => ActionChip(
+                            label: Text(loc, style: const TextStyle(fontSize: 11)),
+                            onPressed: () => setModal(() => locCtrl.text = loc),
+                          )).toList(),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: submitting
+                        ? null
+                        : () async {
+                            final n = nameCtrl.text.trim();
+                            if (n.isEmpty) {
+                              widget.onShowSnack('Nama produk wajib diisi', isError: true);
+                              return;
+                            }
+                            setModal(() => submitting = true);
+                            try {
+                              final created = await widget.api.createProduct(
+                                name: n,
+                                unit: unitCtrl.text.trim().isEmpty ? 'PCS' : unitCtrl.text.trim(),
+                                category: selectedCat,
+                                barcode: bcCtrl.text.trim(),
+                                sku: skuCtrl.text.trim(),
+                                price: _numVal(priceCtrl.text),
+                                costPrice: _numVal(costCtrl.text),
+                                initialStock: _numVal(stockCtrl.text),
+                                location: locCtrl.text.trim(),
+                                warehouseId: widget.settings.defaultWarehouseId,
+                              );
+                              await widget.onProductUpdated(created);
+                              widget.onClearUnfound();
+                              widget.onSelectProduct(created);
+                              if (bcCtrl.text.trim().isNotEmpty) await widget.onProgressIncrement('barcode');
+                              if (locCtrl.text.trim().isNotEmpty) await widget.onProgressIncrement('location');
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              widget.onShowSnack('Produk "${created.name}" berhasil ditambahkan');
+                            } catch (e) {
+                              setModal(() => submitting = false);
+                              widget.onShowSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+                            }
+                          },
+                    icon: const Icon(Icons.save),
+                    label: Text(submitting ? 'Menyimpan...' : 'Simpan Produk Baru'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.selectedProduct;
@@ -430,6 +687,13 @@ class _TabScanEditState extends State<TabScanEdit> {
                   icon: const Icon(Icons.list, size: 16),
                   label: const Text('Daftar'),
                 ),
+              ] else ...[
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: () => _openQuickAddSheet(),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Baru'),
+                ),
               ],
             ],
           ),
@@ -444,24 +708,39 @@ class _TabScanEditState extends State<TabScanEdit> {
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Colors.amber.shade300),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.qr_code_2, color: Colors.amber.shade900),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Barcode "${widget.unfoundScannedCode}" belum terdaftar', style: TextStyle(fontWeight: FontWeight.w800, color: Colors.amber.shade900, fontSize: 13)),
-                      const Text('Ketuk "Tautkan" untuk memasang ke produk.', style: TextStyle(fontSize: 12)),
-                    ],
-                  ),
+                Row(
+                  children: [
+                    Icon(Icons.qr_code_2, color: Colors.amber.shade900),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text('Barcode "${widget.unfoundScannedCode}" belum terdaftar', style: TextStyle(fontWeight: FontWeight.w800, color: Colors.amber.shade900, fontSize: 13)),
+                    ),
+                    IconButton(onPressed: widget.onClearUnfound, icon: const Icon(Icons.close, size: 18)),
+                  ],
                 ),
-                FilledButton(
-                  onPressed: () => _openUnfoundLinkerDialog(widget.unfoundScannedCode!),
-                  child: const Text('Tautkan'),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _openUnfoundLinkerDialog(widget.unfoundScannedCode!),
+                        icon: const Icon(Icons.link, size: 16),
+                        label: const Text('Tautkan'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => _openQuickAddSheet(initialBarcode: widget.unfoundScannedCode!),
+                        icon: const Icon(Icons.add, size: 16),
+                        label: const Text('Produk Baru'),
+                      ),
+                    ),
+                  ],
                 ),
-                IconButton(onPressed: widget.onClearUnfound, icon: const Icon(Icons.close, size: 18)),
               ],
             ),
           ),
@@ -908,6 +1187,261 @@ class _TabScanEditState extends State<TabScanEdit> {
     );
   }
 
+  Future<void> _openQuickAddSheet({String? initialBarcode}) async {
+    final nameCtrl = TextEditingController();
+    final bcCtrl = TextEditingController(text: initialBarcode ?? '');
+    final skuCtrl = TextEditingController();
+    final unitCtrl = TextEditingController(text: 'PCS');
+    final costCtrl = TextEditingController();
+    final priceCtrl = TextEditingController();
+    final stockCtrl = TextEditingController(text: '0');
+    final locCtrl = TextEditingController();
+    final cats = widget.categories.isNotEmpty ? widget.categories : ['Umum'];
+    String selectedCat = cats.first;
+    bool submitting = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.add_box_outlined, color: Color(0xFF0F766E)),
+                      const SizedBox(width: 8),
+                      const Expanded(child: Text('Tambah Produk Baru Cepat', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900))),
+                      IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: nameCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      labelText: 'Nama Produk *',
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: bcCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'Barcode (opsional)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton.filledTonal(
+                        onPressed: () async {
+                          final code = await BarcodeScannerDialog.scan(
+                            context,
+                            title: 'Scan Barcode Produk Baru',
+                            autoTorch: widget.settings.autoTorch,
+                            hapticEnabled: widget.settings.hapticEnabled,
+                          );
+                          if (code != null && code.isNotEmpty) {
+                            setModal(() => bcCtrl.text = code);
+                          }
+                        },
+                        icon: const Icon(Icons.qr_code_scanner, size: 18),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: skuCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'SKU (auto)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: cats.contains(selectedCat) ? selectedCat : cats.first,
+                          isDense: true,
+                          decoration: InputDecoration(
+                            labelText: 'Kategori *',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          items: cats.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
+                          onChanged: (v) {
+                            if (v != null) setModal(() => selectedCat = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: unitCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: InputDecoration(
+                            labelText: 'Satuan *',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: ['PCS', 'RTG', 'PACK', 'DUS', 'BTL', 'KG'].map((u) => ActionChip(
+                          label: Text(u, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          onPressed: () => setModal(() => unitCtrl.text = u),
+                        )).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: costCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'HPP / Modal',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: priceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'Harga Ecer *',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: widget.settings.marginPresets.map((pct) => ActionChip(
+                          label: Text('+${pct.toInt()}%', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          onPressed: () {
+                            final cost = _numVal(costCtrl.text);
+                            if (cost > 0) {
+                              final pVal = ((cost * (1 + pct / 100)) / 100).round() * 100;
+                              setModal(() => priceCtrl.text = pVal.toString());
+                            }
+                          },
+                        )).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: stockCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'Stok Awal',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: locCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: InputDecoration(
+                            labelText: 'Lokasi Rak (opsional)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (widget.knownLocations.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      children: widget.knownLocations.take(6).map((loc) => ActionChip(
+                            label: Text(loc, style: const TextStyle(fontSize: 11)),
+                            onPressed: () => setModal(() => locCtrl.text = loc),
+                          )).toList(),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: submitting
+                        ? null
+                        : () async {
+                            final n = nameCtrl.text.trim();
+                            if (n.isEmpty) {
+                              widget.onShowSnack('Nama produk wajib diisi', isError: true);
+                              return;
+                            }
+                            setModal(() => submitting = true);
+                            try {
+                              final created = await widget.api.createProduct(
+                                name: n,
+                                unit: unitCtrl.text.trim().isEmpty ? 'PCS' : unitCtrl.text.trim(),
+                                category: selectedCat,
+                                barcode: bcCtrl.text.trim(),
+                                sku: skuCtrl.text.trim(),
+                                price: _numVal(priceCtrl.text),
+                                costPrice: _numVal(costCtrl.text),
+                                initialStock: _numVal(stockCtrl.text),
+                                location: locCtrl.text.trim(),
+                                warehouseId: widget.settings.defaultWarehouseId,
+                              );
+                              await widget.onProductUpdated(created);
+                              widget.onClearUnfound();
+                              widget.onSelectProduct(created);
+                              if (bcCtrl.text.trim().isNotEmpty) await widget.onProgressIncrement('barcode');
+                              if (locCtrl.text.trim().isNotEmpty) await widget.onProgressIncrement('location');
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              widget.onShowSnack('Produk "${created.name}" berhasil ditambahkan');
+                            } catch (e) {
+                              setModal(() => submitting = false);
+                              widget.onShowSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+                            }
+                          },
+                    icon: const Icon(Icons.save),
+                    label: Text(submitting ? 'Menyimpan...' : 'Simpan Produk Baru'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _sectionCard({required String title, required IconData icon, required Widget child}) {
     return Card(
       elevation: 0,
@@ -932,6 +1466,261 @@ class _TabScanEditState extends State<TabScanEdit> {
     );
   }
 
+  Future<void> _openQuickAddSheet({String? initialBarcode}) async {
+    final nameCtrl = TextEditingController();
+    final bcCtrl = TextEditingController(text: initialBarcode ?? '');
+    final skuCtrl = TextEditingController();
+    final unitCtrl = TextEditingController(text: 'PCS');
+    final costCtrl = TextEditingController();
+    final priceCtrl = TextEditingController();
+    final stockCtrl = TextEditingController(text: '0');
+    final locCtrl = TextEditingController();
+    final cats = widget.categories.isNotEmpty ? widget.categories : ['Umum'];
+    String selectedCat = cats.first;
+    bool submitting = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.add_box_outlined, color: Color(0xFF0F766E)),
+                      const SizedBox(width: 8),
+                      const Expanded(child: Text('Tambah Produk Baru Cepat', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900))),
+                      IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: nameCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      labelText: 'Nama Produk *',
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: bcCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'Barcode (opsional)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton.filledTonal(
+                        onPressed: () async {
+                          final code = await BarcodeScannerDialog.scan(
+                            context,
+                            title: 'Scan Barcode Produk Baru',
+                            autoTorch: widget.settings.autoTorch,
+                            hapticEnabled: widget.settings.hapticEnabled,
+                          );
+                          if (code != null && code.isNotEmpty) {
+                            setModal(() => bcCtrl.text = code);
+                          }
+                        },
+                        icon: const Icon(Icons.qr_code_scanner, size: 18),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: skuCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'SKU (auto)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: cats.contains(selectedCat) ? selectedCat : cats.first,
+                          isDense: true,
+                          decoration: InputDecoration(
+                            labelText: 'Kategori *',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          items: cats.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
+                          onChanged: (v) {
+                            if (v != null) setModal(() => selectedCat = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: unitCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: InputDecoration(
+                            labelText: 'Satuan *',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: ['PCS', 'RTG', 'PACK', 'DUS', 'BTL', 'KG'].map((u) => ActionChip(
+                          label: Text(u, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          onPressed: () => setModal(() => unitCtrl.text = u),
+                        )).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: costCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'HPP / Modal',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: priceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'Harga Ecer *',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: widget.settings.marginPresets.map((pct) => ActionChip(
+                          label: Text('+${pct.toInt()}%', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          onPressed: () {
+                            final cost = _numVal(costCtrl.text);
+                            if (cost > 0) {
+                              final pVal = ((cost * (1 + pct / 100)) / 100).round() * 100;
+                              setModal(() => priceCtrl.text = pVal.toString());
+                            }
+                          },
+                        )).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: stockCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'Stok Awal',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: locCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: InputDecoration(
+                            labelText: 'Lokasi Rak (opsional)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (widget.knownLocations.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      children: widget.knownLocations.take(6).map((loc) => ActionChip(
+                            label: Text(loc, style: const TextStyle(fontSize: 11)),
+                            onPressed: () => setModal(() => locCtrl.text = loc),
+                          )).toList(),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: submitting
+                        ? null
+                        : () async {
+                            final n = nameCtrl.text.trim();
+                            if (n.isEmpty) {
+                              widget.onShowSnack('Nama produk wajib diisi', isError: true);
+                              return;
+                            }
+                            setModal(() => submitting = true);
+                            try {
+                              final created = await widget.api.createProduct(
+                                name: n,
+                                unit: unitCtrl.text.trim().isEmpty ? 'PCS' : unitCtrl.text.trim(),
+                                category: selectedCat,
+                                barcode: bcCtrl.text.trim(),
+                                sku: skuCtrl.text.trim(),
+                                price: _numVal(priceCtrl.text),
+                                costPrice: _numVal(costCtrl.text),
+                                initialStock: _numVal(stockCtrl.text),
+                                location: locCtrl.text.trim(),
+                                warehouseId: widget.settings.defaultWarehouseId,
+                              );
+                              await widget.onProductUpdated(created);
+                              widget.onClearUnfound();
+                              widget.onSelectProduct(created);
+                              if (bcCtrl.text.trim().isNotEmpty) await widget.onProgressIncrement('barcode');
+                              if (locCtrl.text.trim().isNotEmpty) await widget.onProgressIncrement('location');
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              widget.onShowSnack('Produk "${created.name}" berhasil ditambahkan');
+                            } catch (e) {
+                              setModal(() => submitting = false);
+                              widget.onShowSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+                            }
+                          },
+                    icon: const Icon(Icons.save),
+                    label: Text(submitting ? 'Menyimpan...' : 'Simpan Produk Baru'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _chip(String text, MaterialColor color) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -941,6 +1730,261 @@ class _TabScanEditState extends State<TabScanEdit> {
         border: Border.all(color: color.shade200),
       ),
       child: Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color.shade800)),
+    );
+  }
+
+  Future<void> _openQuickAddSheet({String? initialBarcode}) async {
+    final nameCtrl = TextEditingController();
+    final bcCtrl = TextEditingController(text: initialBarcode ?? '');
+    final skuCtrl = TextEditingController();
+    final unitCtrl = TextEditingController(text: 'PCS');
+    final costCtrl = TextEditingController();
+    final priceCtrl = TextEditingController();
+    final stockCtrl = TextEditingController(text: '0');
+    final locCtrl = TextEditingController();
+    final cats = widget.categories.isNotEmpty ? widget.categories : ['Umum'];
+    String selectedCat = cats.first;
+    bool submitting = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.add_box_outlined, color: Color(0xFF0F766E)),
+                      const SizedBox(width: 8),
+                      const Expanded(child: Text('Tambah Produk Baru Cepat', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900))),
+                      IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: nameCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      labelText: 'Nama Produk *',
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: bcCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'Barcode (opsional)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton.filledTonal(
+                        onPressed: () async {
+                          final code = await BarcodeScannerDialog.scan(
+                            context,
+                            title: 'Scan Barcode Produk Baru',
+                            autoTorch: widget.settings.autoTorch,
+                            hapticEnabled: widget.settings.hapticEnabled,
+                          );
+                          if (code != null && code.isNotEmpty) {
+                            setModal(() => bcCtrl.text = code);
+                          }
+                        },
+                        icon: const Icon(Icons.qr_code_scanner, size: 18),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: skuCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'SKU (auto)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: cats.contains(selectedCat) ? selectedCat : cats.first,
+                          isDense: true,
+                          decoration: InputDecoration(
+                            labelText: 'Kategori *',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          items: cats.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
+                          onChanged: (v) {
+                            if (v != null) setModal(() => selectedCat = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: unitCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: InputDecoration(
+                            labelText: 'Satuan *',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: ['PCS', 'RTG', 'PACK', 'DUS', 'BTL', 'KG'].map((u) => ActionChip(
+                          label: Text(u, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          onPressed: () => setModal(() => unitCtrl.text = u),
+                        )).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: costCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'HPP / Modal',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: priceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'Harga Ecer *',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: widget.settings.marginPresets.map((pct) => ActionChip(
+                          label: Text('+${pct.toInt()}%', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          onPressed: () {
+                            final cost = _numVal(costCtrl.text);
+                            if (cost > 0) {
+                              final pVal = ((cost * (1 + pct / 100)) / 100).round() * 100;
+                              setModal(() => priceCtrl.text = pVal.toString());
+                            }
+                          },
+                        )).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: stockCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'Stok Awal',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: locCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: InputDecoration(
+                            labelText: 'Lokasi Rak (opsional)',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (widget.knownLocations.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      children: widget.knownLocations.take(6).map((loc) => ActionChip(
+                            label: Text(loc, style: const TextStyle(fontSize: 11)),
+                            onPressed: () => setModal(() => locCtrl.text = loc),
+                          )).toList(),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: submitting
+                        ? null
+                        : () async {
+                            final n = nameCtrl.text.trim();
+                            if (n.isEmpty) {
+                              widget.onShowSnack('Nama produk wajib diisi', isError: true);
+                              return;
+                            }
+                            setModal(() => submitting = true);
+                            try {
+                              final created = await widget.api.createProduct(
+                                name: n,
+                                unit: unitCtrl.text.trim().isEmpty ? 'PCS' : unitCtrl.text.trim(),
+                                category: selectedCat,
+                                barcode: bcCtrl.text.trim(),
+                                sku: skuCtrl.text.trim(),
+                                price: _numVal(priceCtrl.text),
+                                costPrice: _numVal(costCtrl.text),
+                                initialStock: _numVal(stockCtrl.text),
+                                location: locCtrl.text.trim(),
+                                warehouseId: widget.settings.defaultWarehouseId,
+                              );
+                              await widget.onProductUpdated(created);
+                              widget.onClearUnfound();
+                              widget.onSelectProduct(created);
+                              if (bcCtrl.text.trim().isNotEmpty) await widget.onProgressIncrement('barcode');
+                              if (locCtrl.text.trim().isNotEmpty) await widget.onProgressIncrement('location');
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              widget.onShowSnack('Produk "${created.name}" berhasil ditambahkan');
+                            } catch (e) {
+                              setModal(() => submitting = false);
+                              widget.onShowSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+                            }
+                          },
+                    icon: const Icon(Icons.save),
+                    label: Text(submitting ? 'Menyimpan...' : 'Simpan Produk Baru'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
