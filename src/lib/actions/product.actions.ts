@@ -3248,6 +3248,8 @@ export async function batchAddVariantsAction(payload: {
         image: variantImage,
         Link_Foto: variantImage,
         isActive: true,
+        isParentOnly: false,
+        is_parent_only: false,
         Status: 0,
         status: 'ACTIVE',
         units: inheritParentUnits(
