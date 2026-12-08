@@ -86,6 +86,11 @@ function StockUnitDisplay({ stock, baseUnit, units }: { stock: number; baseUnit:
   );
 }
 
+/** Mendeteksi kategori bawaan Marketplace (Shopee/TikTok) yang mengandung kode ID angka seperti "(916488)". */
+function isMarketplaceCategoryName(name: string): boolean {
+  return /\(\d{4,}\)\s*$/.test(String(name || '').trim());
+}
+
 /** Mengembalikan alasan jika konfigurasi satuan produk belum lengkap, atau null jika sudah lengkap / Induk Produk. */
 function getIncompleteUnitReason(p: ProductRow, hasVariants = false): string | null {
   if (p.isParentOnly || (p as any).raw_data?.isParentOnly || hasVariants) return null;
@@ -391,7 +396,8 @@ export default function AdminProducts() {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(20);
   const [sortBy, setSortBy] = useState<'createdAt' | 'updatedAt' | 'name'>('updatedAt');
-  const [quickFilter, setQuickFilter] = useState<'all' | 'in_stock' | 'out_of_stock' | 'low_stock' | 'no_image' | 'no_cost' | 'incomplete_units' | 'pre_order' | 'recently_restored'>('all');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'in_stock' | 'out_of_stock' | 'low_stock' | 'no_image' | 'no_cost' | 'incomplete_units' | 'marketplace_cat' | 'pre_order' | 'recently_restored'>('all');
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [dbCounts, setDbCounts] = useState<{ active: number; inactive: number }>({ active: 0, inactive: 0 });
 
   useEffect(() => {
@@ -418,7 +424,7 @@ export default function AdminProducts() {
   const [bulkPoNotes, setBulkPoNotes] = useState('');
   const [bulkPoSaving, setBulkPoSaving] = useState(false);
   const [showBulkCatModal, setShowBulkCatModal] = useState(false);
-  const [catModalTab, setCatModalTab] = useState<'move' | 'rename' | 'order'>('move');
+  const [catModalTab, setCatModalTab] = useState<'move' | 'rename' | 'order' | 'marketplace'>('move');
   const [bulkTargetCategory, setBulkTargetCategory] = useState('');
   const [bulkCatSaving, setBulkCatSaving] = useState(false);
   const [categoryList, setCategoryList] = useState<string[]>([]);
@@ -1025,6 +1031,10 @@ export default function AdminProducts() {
     }
 
     let filtered = result.filter((p) => (showInactive ? p.isActive === false : p.isActive !== false));
+    if (selectedCategory !== 'ALL') {
+      const catTarget = selectedCategory.trim().toLowerCase();
+      filtered = filtered.filter(p => String((p as any).category || (p as any).Kategori || '').trim().toLowerCase() === catTarget);
+    }
     if (quickFilter === 'in_stock') {
       filtered = filtered.filter(p => Number(p.stock || p.Stok || 0) > 0);
     } else if (quickFilter === 'out_of_stock') {
@@ -1041,6 +1051,8 @@ export default function AdminProducts() {
       filtered = filtered.filter(p => Number(p.purchasePrice || p.Modal || 0) <= 0);
     } else if (quickFilter === 'incomplete_units') {
       filtered = filtered.filter(p => Boolean(getIncompleteUnitReason(p, (childrenByParent.get(p.id)?.length || 0) > 0)));
+    } else if (quickFilter === 'marketplace_cat') {
+      filtered = filtered.filter(p => isMarketplaceCategoryName(String((p as any).category || (p as any).Kategori || '')));
     } else if (quickFilter === 'pre_order') {
       filtered = filtered.filter(p => Boolean((p as any).isPreOrder || (p as any).preOrder || (p as any).is_pre_order));
     } else if (quickFilter === 'recently_restored') {
@@ -1069,7 +1081,7 @@ export default function AdminProducts() {
     // 'flat': semua baris tampil mandiri
 
     return filtered;
-  }, [rows, searchTerm, showInactive, quickFilter, viewHierarchy, childrenByParent]);
+  }, [rows, searchTerm, showInactive, selectedCategory, quickFilter, viewHierarchy, childrenByParent]);
 
   const quickCounts = useMemo(() => {
     let inStock = 0;
@@ -1078,6 +1090,7 @@ export default function AdminProducts() {
     let noImage = 0;
     let noCost = 0;
     let incompleteUnits = 0;
+    let marketplaceCat = 0;
     let preOrder = 0;
     let recentlyRestored = 0;
     const todayStartRR = new Date(); todayStartRR.setHours(0, 0, 0, 0);
@@ -1093,11 +1106,12 @@ export default function AdminProducts() {
       if (!hasImage) noImage++;
       if (cost <= 0) noCost++;
       if (getIncompleteUnitReason(p, (childrenByParent.get(p.id)?.length || 0) > 0)) incompleteUnits++;
+      if (p.isActive !== false && isMarketplaceCategoryName(String((p as any).category || (p as any).Kategori || ''))) marketplaceCat++;
       if (Boolean((p as any).isPreOrder || (p as any).preOrder || (p as any).is_pre_order)) preOrder++;
       const rt = (p as any).restoredAt;
       if (rt && Number(rt) >= todayStartRRMs) recentlyRestored++;
     });
-    return { inStock, outOfStock, lowStock, noImage, noCost, incompleteUnits, preOrder, recentlyRestored };
+    return { inStock, outOfStock, lowStock, noImage, noCost, incompleteUnits, marketplaceCat, preOrder, recentlyRestored };
   }, [rows, childrenByParent]);
 
   const stats = useMemo(() => {
@@ -2108,10 +2122,26 @@ export default function AdminProducts() {
               </button>
             )}
 
-            {(quickFilter !== 'all' || searchTerm !== '') && (
+            {quickCounts.marketplaceCat > 0 && (
               <button
                 type="button"
-                onClick={() => { setQuickFilter('all'); setSearchTerm(''); setCurrentPage(1); }}
+                onClick={() => { setQuickFilter(quickFilter === 'marketplace_cat' ? 'all' : 'marketplace_cat'); setCurrentPage(1); }}
+                className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${
+                  quickFilter === 'marketplace_cat' ? 'bg-pink-600 text-white shadow-xs' : 'bg-white text-pink-600 border border-pink-200 hover:bg-pink-50'
+                }`}
+              >
+                <Tag size={12} />
+                <span>Kategori Marketplace</span>
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${quickFilter === 'marketplace_cat' ? 'bg-pink-700 text-white' : 'bg-pink-100 text-pink-700'}`}>
+                  {quickCounts.marketplaceCat}
+                </span>
+              </button>
+            )}
+
+            {(quickFilter !== 'all' || selectedCategory !== 'ALL' || searchTerm !== '') && (
+              <button
+                type="button"
+                onClick={() => { setQuickFilter('all'); setSelectedCategory('ALL'); setSearchTerm(''); setCurrentPage(1); }}
                 className="px-2.5 py-1 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 bg-slate-800 text-white hover:bg-slate-700"
               >
                 <X size={12} />
@@ -2119,6 +2149,60 @@ export default function AdminProducts() {
               </button>
             )}
           </div>
+
+          {/* BAR FILTER KATEGORI AKTIF WEB & KASIR */}
+          {!showInactive && activeWebKasirCategories.length > 0 && (
+            <div className="px-3 pb-2.5 pt-1 border-t border-gray-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider shrink-0 mr-1 flex items-center gap-1">
+                <Tag size={11} className="text-teal-600" /> Kategori Aktif:
+              </span>
+              <button
+                type="button"
+                onClick={() => { setSelectedCategory('ALL'); setCurrentPage(1); }}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 transition-all ${
+                  selectedCategory === 'ALL'
+                    ? 'bg-teal-600 text-white shadow-2xs'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                }`}
+              >
+                Semua ({activeWebKasirCategories.reduce((s, c) => s + c.count, 0)})
+              </button>
+              {activeWebKasirCategories.map((cat) => {
+                const isMarketplace = isMarketplaceCategoryName(cat.name);
+                const isSelected = selectedCategory.toLowerCase() === cat.name.toLowerCase();
+                return (
+                  <button
+                    key={cat.name}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory(isSelected ? 'ALL' : cat.name);
+                      setCurrentPage(1);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 transition-all flex items-center gap-1 ${
+                      isSelected
+                        ? (isMarketplace ? 'bg-pink-600 text-white shadow-2xs' : 'bg-teal-600 text-white shadow-2xs')
+                        : (isMarketplace
+                            ? 'bg-pink-50 text-pink-700 border border-pink-200 hover:bg-pink-100'
+                            : 'bg-white text-gray-700 border border-gray-200 hover:border-teal-300 hover:text-teal-700')
+                    }`}
+                    title={isMarketplace ? 'Kategori Marketplace (disarankan dipindah ke kategori Web & Kasir)' : `Lihat produk aktif di ${cat.name}`}
+                  >
+                    <span>{cat.name}</span>
+                    <span className={`text-[10px] px-1 rounded ${isSelected ? 'bg-black/20 text-white' : 'bg-gray-100 text-gray-600'}`}>
+                      {cat.count}
+                    </span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => { setCatModalTab('marketplace'); setShowBulkCatModal(true); }}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 ml-auto"
+              >
+                ⚙️ Kelola Kategori
+              </button>
+            </div>
+          )}
         </div>
 
         {/* MOBILE LIST (Card mode) */}
@@ -3829,13 +3913,24 @@ export default function AdminProducts() {
               <button
                 type="button"
                 onClick={() => setCatModalTab('order')}
-                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors ${
+                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors whitespace-nowrap ${
                   catModalTab === 'order'
                     ? 'border-teal-600 text-teal-700 bg-white'
                     : 'border-transparent text-gray-500 hover:text-gray-700'
                 }`}
               >
                 ↕️ Urutan Web &amp; Kasir
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatModalTab('marketplace')}
+                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors whitespace-nowrap ${
+                  catModalTab === 'marketplace'
+                    ? 'border-pink-600 text-pink-700 bg-white'
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                🏷️ Pisah Marketplace
               </button>
             </div>
 
@@ -4009,6 +4104,78 @@ export default function AdminProducts() {
                     {orderedCatList.length === 0 && (
                       <p className="text-center py-4 text-xs text-gray-400">Belum ada kategori aktif.</p>
                     )}
+                  </div>
+                </div>
+              )}
+
+              {catModalTab === 'marketplace' && (
+                <div className="space-y-4">
+                  <div className="p-3 bg-teal-50 border border-teal-200 rounded-2xl text-xs text-teal-900">
+                    <strong>Kategori Web &amp; Kasir</strong> hanya menampilkan kategori bersih yang memiliki produk aktif. Kategori bawaan Shopee/TikTok (berkode angka seperti <code>(916488)</code>) dapat Anda gabungkan ke kategori Web &amp; Kasir di bawah ini.
+                  </div>
+
+                  <div>
+                    <h3 className="text-xs font-extrabold text-teal-800 uppercase tracking-wider mb-2">
+                      Kategori Aktif Web &amp; Kasir ({activeWebKasirCategories.filter(c => !isMarketplaceCategoryName(c.name)).length})
+                    </h3>
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                      {activeWebKasirCategories
+                        .filter(c => !isMarketplaceCategoryName(c.name))
+                        .map(c => (
+                          <div key={c.name} className="flex items-center justify-between px-3 py-1.5 bg-gray-50 rounded-xl border border-gray-200 text-xs">
+                            <span className="font-bold text-gray-800">{c.name}</span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-teal-700 font-bold">{c.count} produk</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedCategory(c.name);
+                                  setShowBulkCatModal(false);
+                                  setCurrentPage(1);
+                                }}
+                                className="px-2 py-0.5 bg-teal-100 text-teal-800 rounded-lg font-bold hover:bg-teal-200"
+                              >
+                                Lihat
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="text-xs font-extrabold text-pink-700 uppercase tracking-wider mb-2">
+                      Kategori Marketplace / Tanpa Produk Aktif ({activeWebKasirCategories.filter(c => isMarketplaceCategoryName(c.name)).length + otherMasterCategories.length})
+                    </h3>
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                      {activeWebKasirCategories
+                        .filter(c => isMarketplaceCategoryName(c.name))
+                        .map(c => (
+                          <div key={`mp-${c.name}`} className="flex items-center justify-between px-3 py-1.5 bg-pink-50 rounded-xl border border-pink-200 text-xs">
+                            <div className="min-w-0 pr-2">
+                              <p className="font-bold text-pink-900 truncate">{c.name}</p>
+                              <p className="text-[10px] text-pink-700">{c.count} produk aktif masih memakai kategori ini</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenameOldCat(c.name);
+                                setRenameNewCat('');
+                                setCatModalTab('rename');
+                              }}
+                              className="px-2 py-1 bg-pink-600 text-white rounded-lg font-bold hover:bg-pink-700 shrink-0"
+                            >
+                              Gabung ke Web
+                            </button>
+                          </div>
+                        ))}
+                      {otherMasterCategories.map(name => (
+                        <div key={`oth-${name}`} className="flex items-center justify-between px-3 py-1.5 bg-gray-50 rounded-xl border border-gray-200 text-xs">
+                          <span className="text-gray-600 truncate pr-2">{name}</span>
+                          <span className="text-[10px] text-gray-400 shrink-0">0 produk aktif (disembunyikan)</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}

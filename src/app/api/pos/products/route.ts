@@ -135,17 +135,43 @@ export async function GET(req: Request) {
       supabaseAdmin.from('warehouses').select('id, name, is_active, raw_data').order('name', { ascending: true }),
     ]);
 
-    const categories = (catRows || [])
-      .map((c: any) => {
-        const raw = (c.raw_data && typeof c.raw_data === 'object') ? c.raw_data : {};
-        return {
+    const activeCategoryCounts = new Map<string, { name: string; count: number }>();
+    for (const prod of products) {
+      const cname = String(prod.category || '').trim();
+      if (!cname || cname.toUpperCase() === 'SEMUA') continue;
+      const key = cname.toLowerCase();
+      const prev = activeCategoryCounts.get(key);
+      if (prev) prev.count += 1;
+      else activeCategoryCounts.set(key, { name: cname, count: 1 });
+    }
+
+    const metaMap = new Map<string, { id: string; icon: string; sortOrder: number }>();
+    for (const c of (catRows || []) as any[]) {
+      const raw = (c.raw_data && typeof c.raw_data === 'object') ? c.raw_data : {};
+      const clean = cleanCategoryName(String(c.name || raw.name || ''));
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!metaMap.has(key)) {
+        metaMap.set(key, {
           id: String(c.id),
-          name: cleanCategoryName(String(c.name || raw.name || '')),
           icon: String(raw.icon || '📦'),
           sortOrder: Number(raw.sort_order ?? 999),
+        });
+      }
+    }
+
+    // Hanya kirim kategori yang benar-benar memiliki produk aktif (Web & Kasir)
+    const categories = Array.from(activeCategoryCounts.entries())
+      .map(([key, info]) => {
+        const meta = metaMap.get(key);
+        return {
+          id: meta?.id || `cat_${key}`,
+          name: info.name,
+          icon: meta?.icon || '📦',
+          sortOrder: meta?.sortOrder ?? 999,
+          activeCount: info.count,
         };
       })
-      .filter((c) => c.name.length > 0)
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
 
     const warehouses = (warehouseRows || [])
