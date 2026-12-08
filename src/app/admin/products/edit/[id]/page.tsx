@@ -6,7 +6,7 @@ import {
   Tag, Truck, Save, Layers, Trash2,
   Barcode, Image as ImageIcon, AlertCircle, ChevronLeft, Calendar, History as HistoryIcon,
   Store, Globe, ShoppingBag, Video, TrendingUp, TrendingDown, Camera, X, Package, Check, Info, Sparkles, Plus,
-  ShieldAlert, EyeOff, Clock, Scale, ArrowUpRight, ExternalLink, RotateCcw, ChevronDown
+  ShieldAlert, EyeOff, Clock, Scale, ArrowUpRight, ExternalLink, RotateCcw, ChevronDown, Edit
 } from 'lucide-react';
 import Link from 'next/link';
 import imageCompression from 'browser-image-compression';
@@ -929,15 +929,14 @@ export default function EditProductPage() {
         ? basePriceFromUnits
         : Number(formData.Ecer || 0);
 
+      const foundBaseUnit = cleanedUnits.find(u => u.code === baseUnit);
       const baseUnitEntry: UnitOption = { 
         code: baseUnit, 
         contains: 1, 
         price: nextEcer, 
-        label: '',
+        label: foundBaseUnit?.label || '',
         weight: Number(formData.weight || 0),
       };
-      
-      const foundBaseUnit = cleanedUnits.find(u => u.code === baseUnit);
       if (foundBaseUnit?.prices) {
         baseUnitEntry.prices = foundBaseUnit.prices;
       }
@@ -1918,24 +1917,28 @@ export default function EditProductPage() {
                         {/* Header Satuan Card */}
                         <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 pb-2">
                           <div className="flex items-center gap-2">
-                            <input
-                              type="text"
-                              className="w-20 px-2 py-0.5 bg-slate-900 text-white rounded-lg text-xs font-black uppercase outline-none focus:ring-2 focus:ring-blue-400 font-mono tracking-wide"
-                              value={u.code || ''}
-                              onChange={(e) => {
-                                const newCode = e.target.value.toUpperCase();
-                                const next = [...units];
-                                next[idx] = { ...u, code: newCode };
-                                setUnits(next);
-                                if (defaultSellUnit === code) {
-                                  setDefaultSellUnit(newCode);
-                                }
-                                if (isCurrentBase) {
-                                  setFormData(prev => ({ ...prev, Satuan: newCode }));
-                                }
-                              }}
-                              placeholder="KODE"
-                            />
+                            <div className="relative flex items-center">
+                              <input
+                                type="text"
+                                className="w-28 pl-2.5 pr-6 py-1 bg-white text-slate-900 border border-slate-300 rounded-lg text-xs font-black uppercase outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 font-mono tracking-wide shadow-2xs"
+                                value={u.code || ''}
+                                title="Klik untuk edit kode/nama satuan"
+                                onChange={(e) => {
+                                  const newCode = e.target.value.toUpperCase();
+                                  const next = [...units];
+                                  next[idx] = { ...u, code: newCode };
+                                  setUnits(next);
+                                  if (defaultSellUnit === code) {
+                                    setDefaultSellUnit(newCode);
+                                  }
+                                  if (isCurrentBase) {
+                                    setFormData(prev => ({ ...prev, Satuan: newCode }));
+                                  }
+                                }}
+                                placeholder="KODE"
+                              />
+                              <Edit size={11} className="absolute right-2 text-slate-400 pointer-events-none" />
+                            </div>
                             {isCurrentBase && (
                               <span className="text-[10px] font-bold text-slate-500 bg-slate-200/80 px-1.5 py-0.2 rounded">
                                 Satuan Dasar
