@@ -1502,30 +1502,49 @@ export default function EditProductPage() {
                   const selectedDivisorUnit = availableModalUnits.find((u) => u.code === poAvgDivisorCode);
                   const divisor = selectedDivisorUnit && selectedDivisorUnit.contains > 1 ? selectedDivisorUnit.contains : 1;
                   const effectiveAvgCost = Math.round((poStats.avgCost || 0) / divisor);
+                  const effectiveLatestCost = Math.round((poStats.latestPrice || 0) / divisor);
+                  const isPriceRising = effectiveLatestCost > effectiveAvgCost && effectiveAvgCost > 0;
+                  const applyCost = (val: number, label: string) => {
+                    setFormData((prev) => ({ ...prev, Modal: val }));
+                    const ratio = activeModalUnitObj?.contains || 1;
+                    setModalInputStr(val > 0 ? String(Math.round(val * ratio)) : '');
+                    toast.success(`${label} (Rp ${val.toLocaleString('id-ID')} / ${formData.Satuan || 'Pcs'}) diterapkan`);
+                  };
                   return (
-                    <div className="mb-5 p-4 bg-emerald-50/70 rounded-xl border border-emerald-200/90">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className={`mb-5 p-4 rounded-xl border ${isPriceRising ? 'bg-amber-50/80 border-amber-300' : 'bg-emerald-50/70 border-emerald-200/90'}`}>
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-black text-emerald-900 uppercase">Avg Modal PO Terakhir</span>
+                            <span className="text-xs font-black text-emerald-950 uppercase">Modal PO (Avg vs Terakhir)</span>
                             <span className="px-2 py-0.2 bg-emerald-200/80 text-emerald-900 rounded-full text-[10px] font-bold">
                               {poStats.count} PO ({poStats.totalQty} {formData.Satuan})
                             </span>
                           </div>
-                          <div className="flex flex-wrap items-baseline gap-2">
-                            <p className="text-base font-black text-emerald-800">
-                              Rp {effectiveAvgCost.toLocaleString('id-ID')}
-                              <span className="text-xs font-medium text-emerald-700 ml-1">/ {formData.Satuan || 'Pcs'}</span>
+                          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                            <p className="text-sm font-bold text-slate-700">
+                              Avg: <span className="font-black text-emerald-800">Rp {effectiveAvgCost.toLocaleString('id-ID')}</span>
+                              <span className="text-xs text-slate-500 ml-1">/ {formData.Satuan || 'Pcs'}</span>
                             </p>
+                            {effectiveLatestCost > 0 && (
+                              <p className="text-sm font-bold text-slate-700">
+                                PO Terakhir: <span className={`font-black ${isPriceRising ? 'text-amber-700' : 'text-emerald-800'}`}>Rp {effectiveLatestCost.toLocaleString('id-ID')}</span>
+                                <span className="text-xs text-slate-500 ml-1">/ {formData.Satuan || 'Pcs'}</span>
+                              </p>
+                            )}
                             {divisor > 1 && (
                               <span className="text-[11px] font-semibold text-emerald-700">
-                                (Rp {Math.round(poStats.avgCost || 0).toLocaleString('id-ID')} ÷ {divisor})
+                                (dibagi {divisor})
                               </span>
                             )}
                           </div>
+                          {isPriceRising && (
+                            <p className="text-[11px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 rounded-lg px-2.5 py-1 inline-block">
+                              ⚠️ Harga beli terakhir lebih tinggi dari AVG — disarankan pakai Modal PO Terakhir agar tidak rugi!
+                            </p>
+                          )}
                           {availableModalUnits.length > 1 && (
                             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                              <span className="text-[11px] font-semibold text-emerald-800">Jika nota PO dalam satuan:</span>
+                              <span className="text-[11px] font-semibold text-slate-700">Jika nota PO dalam satuan:</span>
                               <select
                                 value={poAvgDivisorCode}
                                 onChange={(e) => setPoAvgDivisorCode(e.target.value)}
@@ -1543,18 +1562,24 @@ export default function EditProductPage() {
                             </div>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFormData((prev) => ({ ...prev, Modal: effectiveAvgCost }));
-                            const ratio = activeModalUnitObj?.contains || 1;
-                            setModalInputStr(effectiveAvgCost > 0 ? String(Math.round(effectiveAvgCost * ratio)) : '');
-                            toast.success(`Avg Modal (Rp ${effectiveAvgCost.toLocaleString('id-ID')} / ${formData.Satuan || 'Pcs'}) diterapkan`);
-                          }}
-                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-colors shadow-2xs flex items-center gap-1 shrink-0 self-start sm:self-center"
-                        >
-                          <Check size={13} /> Terapkan Avg Modal
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-center">
+                          {effectiveLatestCost > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => applyCost(effectiveLatestCost, 'Modal PO Terakhir')}
+                              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-colors shadow-2xs flex items-center gap-1"
+                            >
+                              <Check size={13} /> Pakai PO Terakhir (Aman)
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => applyCost(effectiveAvgCost, 'Avg Modal PO')}
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-colors shadow-2xs flex items-center gap-1"
+                          >
+                            <Check size={13} /> Terapkan Avg
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );

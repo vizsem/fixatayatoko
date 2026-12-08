@@ -1065,6 +1065,10 @@ export async function getPurchaseStatsByProductId(productId: string) {
         const baseQty = qty * conversion;
         totalQty += baseQty;
         totalCost += (qty * price);
+        const unitBasePrice = conversion > 0 ? Math.round(price / conversion) : price;
+        if (latestPrice === 0 && unitBasePrice > 0) {
+          latestPrice = unitBasePrice;
+        }
 
         const sName = (
           raw.supplierName || 
@@ -1096,7 +1100,6 @@ export async function getPurchaseStatsByProductId(productId: string) {
           if (!latestSupplier) {
             latestSupplier = sName;
             latestSupplierWa = sPhone;
-            latestPrice = price;
           }
         }
       }
