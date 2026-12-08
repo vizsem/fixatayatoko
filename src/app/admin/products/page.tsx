@@ -398,6 +398,8 @@ export default function AdminProducts() {
   const [sortBy, setSortBy] = useState<'createdAt' | 'updatedAt' | 'name'>('updatedAt');
   const [quickFilter, setQuickFilter] = useState<'all' | 'in_stock' | 'out_of_stock' | 'low_stock' | 'no_image' | 'no_cost' | 'incomplete_units' | 'marketplace_cat' | 'pre_order' | 'recently_restored'>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [expandCategoryBar, setExpandCategoryBar] = useState(false);
+  const categoryBarRef = useRef<HTMLDivElement>(null);
   const [dbCounts, setDbCounts] = useState<{ active: number; inactive: number }>({ active: 0, inactive: 0 });
 
   useEffect(() => {
@@ -2152,55 +2154,117 @@ export default function AdminProducts() {
 
           {/* BAR FILTER KATEGORI AKTIF WEB & KASIR */}
           {!showInactive && activeWebKasirCategories.length > 0 && (
-            <div className="px-3 pb-2.5 pt-1 border-t border-gray-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider shrink-0 mr-1 flex items-center gap-1">
-                <Tag size={11} className="text-teal-600" /> Kategori Aktif:
-              </span>
-              <button
-                type="button"
-                onClick={() => { setSelectedCategory('ALL'); setCurrentPage(1); }}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 transition-all ${
-                  selectedCategory === 'ALL'
-                    ? 'bg-teal-600 text-white shadow-2xs'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                Semua ({activeWebKasirCategories.reduce((s, c) => s + c.count, 0)})
-              </button>
-              {activeWebKasirCategories.map((cat) => {
-                const isMarketplace = isMarketplaceCategoryName(cat.name);
-                const isSelected = selectedCategory.toLowerCase() === cat.name.toLowerCase();
-                return (
-                  <button
-                    key={cat.name}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory(isSelected ? 'ALL' : cat.name);
-                      setCurrentPage(1);
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 transition-all flex items-center gap-1 ${
-                      isSelected
-                        ? (isMarketplace ? 'bg-pink-600 text-white shadow-2xs' : 'bg-teal-600 text-white shadow-2xs')
-                        : (isMarketplace
-                            ? 'bg-pink-50 text-pink-700 border border-pink-200 hover:bg-pink-100'
-                            : 'bg-white text-gray-700 border border-gray-200 hover:border-teal-300 hover:text-teal-700')
-                    }`}
-                    title={isMarketplace ? 'Kategori Marketplace (disarankan dipindah ke kategori Web & Kasir)' : `Lihat produk aktif di ${cat.name}`}
+            <div className="px-3 pb-2.5 pt-1.5 border-t border-gray-100 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider shrink-0 flex items-center gap-1">
+                    <Tag size={11} className="text-teal-600" /> Kategori Aktif:
+                  </span>
+                  <select
+                    value={selectedCategory}
+                    onChange={(e) => { setSelectedCategory(e.target.value); setCurrentPage(1); }}
+                    className="px-2.5 py-1 text-xs font-bold bg-gray-50 border border-gray-200 rounded-lg text-gray-700 focus:outline-none focus:border-teal-500 max-w-[220px]"
+                    title="Pilih langsung kategori aktif"
                   >
-                    <span>{cat.name}</span>
-                    <span className={`text-[10px] px-1 rounded ${isSelected ? 'bg-black/20 text-white' : 'bg-gray-100 text-gray-600'}`}>
-                      {cat.count}
-                    </span>
+                    <option value="ALL">Semua Kategori ({activeWebKasirCategories.reduce((s, c) => s + c.count, 0)})</option>
+                    {activeWebKasirCategories.map((cat) => (
+                      <option key={`opt-${cat.name}`} value={cat.name}>
+                        {cat.name} ({cat.count})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!expandCategoryBar && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => categoryBarRef.current?.scrollBy({ left: -280, behavior: 'smooth' })}
+                        className="hidden md:inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white border border-gray-200 text-gray-600 hover:bg-teal-50 hover:text-teal-700 font-bold"
+                        title="Geser kategori ke kiri"
+                      >
+                        ‹
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => categoryBarRef.current?.scrollBy({ left: 280, behavior: 'smooth' })}
+                        className="hidden md:inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white border border-gray-200 text-gray-600 hover:bg-teal-50 hover:text-teal-700 font-bold"
+                        title="Geser kategori ke kanan"
+                      >
+                        ›
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setExpandCategoryBar(v => !v)}
+                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-teal-50 text-teal-700 hover:bg-teal-100 border border-teal-200"
+                  >
+                    {expandCategoryBar ? 'Ringkas' : `Lihat Semua (${activeWebKasirCategories.length})`}
                   </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => { setCatModalTab('marketplace'); setShowBulkCatModal(true); }}
-                className="px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 ml-auto"
+                  <button
+                    type="button"
+                    onClick={() => { setCatModalTab('marketplace'); setShowBulkCatModal(true); }}
+                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200"
+                  >
+                    ⚙️ Kelola Kategori
+                  </button>
+                </div>
+              </div>
+
+              <div
+                ref={categoryBarRef}
+                onWheel={(e) => {
+                  if (!expandCategoryBar && categoryBarRef.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                    categoryBarRef.current.scrollLeft += e.deltaY;
+                  }
+                }}
+                className={
+                  expandCategoryBar
+                    ? 'flex flex-wrap items-center gap-1.5 max-h-44 overflow-y-auto pr-1'
+                    : 'flex items-center gap-1.5 overflow-x-auto pb-1'
+                }
               >
-                ⚙️ Kelola Kategori
-              </button>
+                <button
+                  type="button"
+                  onClick={() => { setSelectedCategory('ALL'); setCurrentPage(1); }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 transition-all ${
+                    selectedCategory === 'ALL'
+                      ? 'bg-teal-600 text-white shadow-2xs'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  Semua ({activeWebKasirCategories.reduce((s, c) => s + c.count, 0)})
+                </button>
+                {activeWebKasirCategories.map((cat) => {
+                  const isMarketplace = isMarketplaceCategoryName(cat.name);
+                  const isSelected = selectedCategory.toLowerCase() === cat.name.toLowerCase();
+                  return (
+                    <button
+                      key={cat.name}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory(isSelected ? 'ALL' : cat.name);
+                        setCurrentPage(1);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 transition-all flex items-center gap-1 ${
+                        isSelected
+                          ? (isMarketplace ? 'bg-pink-600 text-white shadow-2xs' : 'bg-teal-600 text-white shadow-2xs')
+                          : (isMarketplace
+                              ? 'bg-pink-50 text-pink-700 border border-pink-200 hover:bg-pink-100'
+                              : 'bg-white text-gray-700 border border-gray-200 hover:border-teal-300 hover:text-teal-700')
+                      }`}
+                      title={isMarketplace ? 'Kategori Marketplace (disarankan dipindah ke kategori Web & Kasir)' : `Lihat produk aktif di ${cat.name}`}
+                    >
+                      <span>{cat.name}</span>
+                      <span className={`text-[10px] px-1 rounded ${isSelected ? 'bg-black/20 text-white' : 'bg-gray-100 text-gray-600'}`}>
+                        {cat.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
