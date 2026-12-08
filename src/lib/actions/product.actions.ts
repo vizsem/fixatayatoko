@@ -2598,11 +2598,13 @@ export async function syncAvgPoToActiveHpp(
             hasExistingPo = true;
             poUpdated = true;
             const qty = Number(it.quantity || it.qty || 1);
+            const conv = Math.max(1, Number(it.conversion || 1));
+            const unitPriceForPo = cost * conv;
             return {
               ...it,
-              unitPrice: cost,
-              purchasePrice: cost,
-              totalPrice: qty * cost,
+              unitPrice: unitPriceForPo,
+              purchasePrice: unitPriceForPo,
+              totalPrice: qty * unitPriceForPo,
             };
           }
           return it;

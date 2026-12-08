@@ -164,7 +164,7 @@ export default function PricingHPPPage() {
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [avgHppMap, setAvgHppMap] = useState<Record<string, AvgHppInfo>>({});
   const [costLogs, setCostLogs] = useState<CostPriceLog[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
+  const [categories, setCategories] = useState<Array<{ name: string; count: number }>>([]);
 
   // Mode Tampilan Multi-Tingkat Satuan: 1=Dasar/Ecer, 2=Pack/Renceng/Slop, 3=Dus/Karton, 4=Bal/Karung/Peti, 0=Kemasan Terbesar
   const [unitTierLevel, setUnitTierLevel] = useState<number>(1);
@@ -460,9 +460,20 @@ export default function PricingHPPPage() {
       setProducts(rawItems);
       setSelectedIds(new Set()); // reset selection on reload
 
-      // Collect categories
-      const cats = Array.from(new Set(rawItems.map(p => p.category))).filter(Boolean) as string[];
-      setCategories(cats.sort());
+      // Collect categories hanya dari produk aktif Web & Kasir beserta jumlahnya
+      const catCounts = new Map<string, { name: string; count: number }>();
+      for (const p of rawItems) {
+        if (!p.isActive) continue;
+        const cname = String(p.category || '').trim();
+        if (!cname || cname.toUpperCase() === 'SEMUA') continue;
+        const key = cname.toLowerCase();
+        const prev = catCounts.get(key);
+        if (prev) prev.count += 1;
+        else catCounts.set(key, { name: cname, count: 1 });
+      }
+      setCategories(
+        Array.from(catCounts.values()).sort((a, b) => a.name.localeCompare(b.name, 'id-ID'))
+      );
 
       // Fetch cost / price change history
       try {
@@ -593,7 +604,7 @@ export default function PricingHPPPage() {
           p.sku.toLowerCase().includes(q) ||
           p.barcode.toLowerCase().includes(q) ||
           (p.units && p.units.some((u: any) => (u.barcode || '').toLowerCase().includes(q)));
-        const matchCat = selectedCategory === 'ALL' || p.category === selectedCategory;
+        const matchCat = selectedCategory === 'ALL' || (p.category || '').trim().toLowerCase() === selectedCategory.trim().toLowerCase();
 
         let matchKvi = true;
         if (kviFilter === 'KVI') matchKvi = p.isKvi;
@@ -1637,9 +1648,9 @@ export default function PricingHPPPage() {
                   onChange={e => setSelectedCategory(e.target.value)}
                   className="bg-slate-50 border border-slate-200 rounded-2xl px-3 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 w-full md:w-auto truncate"
                 >
-                  <option value="ALL">Semua Kategori</option>
+                  <option value="ALL">Semua Kategori Aktif ({categories.length})</option>
                   {categories.map(c => (
-                    <option key={c} value={c}>{c}</option>
+                    <option key={c.name} value={c.name}>{c.name} ({c.count})</option>
                   ))}
                 </select>
 
