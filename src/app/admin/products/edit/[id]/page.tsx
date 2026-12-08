@@ -168,6 +168,7 @@ export default function EditProductPage() {
     totalQty: 0,
     suppliers: [],
   });
+  const [poAvgDivisorCode, setPoAvgDivisorCode] = useState<string>('');
 
   const isInitialLoadedRef = useRef(false);
   const [showVariantModal, setShowVariantModal] = useState(false);
@@ -1497,35 +1498,67 @@ export default function EditProductPage() {
                 </div>
 
                 {/* PO AVG HPP BANNER */}
-                {poStats.count > 0 ? (
-                  <div className="mb-5 p-4 bg-emerald-50/70 rounded-xl border border-emerald-200/90">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-black text-emerald-900 uppercase">Avg Modal PO Terakhir</span>
-                          <span className="px-2 py-0.2 bg-emerald-200/80 text-emerald-900 rounded-full text-[10px] font-bold">
-                            {poStats.count} PO ({poStats.totalQty} {formData.Satuan})
-                          </span>
+                {poStats.count > 0 ? (() => {
+                  const selectedDivisorUnit = availableModalUnits.find((u) => u.code === poAvgDivisorCode);
+                  const divisor = selectedDivisorUnit && selectedDivisorUnit.contains > 1 ? selectedDivisorUnit.contains : 1;
+                  const effectiveAvgCost = Math.round((poStats.avgCost || 0) / divisor);
+                  return (
+                    <div className="mb-5 p-4 bg-emerald-50/70 rounded-xl border border-emerald-200/90">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-black text-emerald-900 uppercase">Avg Modal PO Terakhir</span>
+                            <span className="px-2 py-0.2 bg-emerald-200/80 text-emerald-900 rounded-full text-[10px] font-bold">
+                              {poStats.count} PO ({poStats.totalQty} {formData.Satuan})
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <p className="text-base font-black text-emerald-800">
+                              Rp {effectiveAvgCost.toLocaleString('id-ID')}
+                              <span className="text-xs font-medium text-emerald-700 ml-1">/ {formData.Satuan || 'Pcs'}</span>
+                            </p>
+                            {divisor > 1 && (
+                              <span className="text-[11px] font-semibold text-emerald-700">
+                                (Rp {Math.round(poStats.avgCost || 0).toLocaleString('id-ID')} ÷ {divisor})
+                              </span>
+                            )}
+                          </div>
+                          {availableModalUnits.length > 1 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <span className="text-[11px] font-semibold text-emerald-800">Jika nota PO dalam satuan:</span>
+                              <select
+                                value={poAvgDivisorCode}
+                                onChange={(e) => setPoAvgDivisorCode(e.target.value)}
+                                className="px-2 py-1 text-xs font-bold bg-white border border-emerald-300 rounded-lg text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500"
+                              >
+                                <option value="">{formData.Satuan || 'Pcs'} (÷1 / Sesuai PO)</option>
+                                {availableModalUnits
+                                  .filter((u) => u.contains > 1)
+                                  .map((u) => (
+                                    <option key={`div-${u.code}`} value={u.code}>
+                                      {u.code} (÷{u.contains} {formData.Satuan || 'Pcs'})
+                                    </option>
+                                  ))}
+                              </select>
+                            </div>
+                          )}
                         </div>
-                        <p className="text-base font-black text-emerald-800">
-                          Rp {Math.round(poStats.avgCost || 0).toLocaleString('id-ID')}
-                          <span className="text-xs font-medium text-emerald-700 ml-1">/ {formData.Satuan || 'Pcs'}</span>
-                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormData((prev) => ({ ...prev, Modal: effectiveAvgCost }));
+                            const ratio = activeModalUnitObj?.contains || 1;
+                            setModalInputStr(effectiveAvgCost > 0 ? String(Math.round(effectiveAvgCost * ratio)) : '');
+                            toast.success(`Avg Modal (Rp ${effectiveAvgCost.toLocaleString('id-ID')} / ${formData.Satuan || 'Pcs'}) diterapkan`);
+                          }}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-colors shadow-2xs flex items-center gap-1 shrink-0 self-start sm:self-center"
+                        >
+                          <Check size={13} /> Terapkan Avg Modal
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const roundedAvg = Math.round(poStats.avgCost || 0);
-                          setFormData((prev) => ({ ...prev, Modal: roundedAvg }));
-                          toast.success(`Avg Modal (Rp ${roundedAvg.toLocaleString('id-ID')}) diterapkan`);
-                        }}
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-colors shadow-2xs flex items-center gap-1 shrink-0"
-                      >
-                        <Check size={13} /> Terapkan Avg Modal
-                      </button>
                     </div>
-                  </div>
-                ) : null}
+                  );
+                })() : null}
 
                 {/* Grid Harga Modal, Ecer, dan Coret */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-4">

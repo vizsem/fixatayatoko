@@ -1001,10 +1001,17 @@ export type PurchaseSupplierHistory = {
 export async function getPurchaseStatsByProductId(productId: string) {
   await requireAdmin();
   try {
-    const { data: rows, error } = await supabaseAdmin
-      .from('purchases')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const [{ data: rows, error }, { data: prodRow }] = await Promise.all([
+      supabaseAdmin
+        .from('purchases')
+        .select('*')
+        .order('created_at', { ascending: false }),
+      supabaseAdmin
+        .from('products')
+        .select('unit, raw_data')
+        .eq('id', productId)
+        .single(),
+    ]);
 
     if (error || !rows) {
       return {
@@ -1017,6 +1024,11 @@ export async function getPurchaseStatsByProductId(productId: string) {
         suppliers: [] as PurchaseSupplierHistory[],
       };
     }
+
+    const baseUnit = String(prodRow?.unit || prodRow?.raw_data?.unit || 'PCS').trim().toLowerCase();
+    const prodUnits: Array<{ code?: string; contains?: number }> = Array.isArray(prodRow?.raw_data?.units)
+      ? prodRow.raw_data.units
+      : [];
 
     let totalQty = 0;
     let totalCost = 0;
@@ -1040,7 +1052,18 @@ export async function getPurchaseStatsByProductId(productId: string) {
         count++;
         const qty = Number(match.quantity ?? match.qty ?? 1);
         const price = Number(match.unitPrice ?? match.purchasePrice ?? 0);
-        totalQty += qty;
+        const matchUnit = String(match.unit || '').trim().toLowerCase();
+        let conversion = Number(match.conversion || 0);
+        if (conversion <= 1 && matchUnit && matchUnit !== baseUnit) {
+          const foundUnit = prodUnits.find((u) => String(u.code || '').trim().toLowerCase() === matchUnit);
+          if (foundUnit && Number(foundUnit.contains || 0) > 1) {
+            conversion = Number(foundUnit.contains);
+          }
+        }
+        if (conversion <= 0) conversion = 1;
+
+        const baseQty = qty * conversion;
+        totalQty += baseQty;
         totalCost += (qty * price);
 
         const sName = (
