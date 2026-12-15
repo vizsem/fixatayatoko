@@ -446,7 +446,7 @@ export default function AdminProducts() {
   const [editingCell, setEditingCell] = useState<{ id: string; field: 'name' | 'price' } | null>(null);
   const [editingValue, setEditingValue] = useState('');
   const [savingCell, setSavingCell] = useState<string | null>(null);
-  const [localOverrides, setLocalOverrides] = useState<Record<string, { name?: string; priceEcer?: number; expired_date?: string }>>({});
+  const [localOverrides, setLocalOverrides] = useState<Record<string, { name?: string; priceEcer?: number; expired_date?: string; detached?: boolean }>>({});
   const [quickExpEdit, setQuickExpEdit] = useState<{ id: string; value: string } | null>(null);
   const [savingQuickExp, setSavingQuickExp] = useState(false);
 
@@ -594,6 +594,10 @@ export default function AdminProducts() {
     try {
       const res = await detachVariantAction(variant.id);
       if (res.success) {
+        setLocalOverrides((prev) => ({
+          ...prev,
+          [variant.id]: { ...prev[variant.id], detached: true },
+        }));
         notify.admin.success(`Varian "${variant.name}" kini menjadi produk mandiri.`);
       } else {
         notify.admin.error(res.error || 'Gagal melepaskan varian');
@@ -716,9 +720,10 @@ export default function AdminProducts() {
 
   const rows = useMemo(() => {
     return (liveProducts || []).map((p: any) => {
-      const parentId = (p.parentId || p.Parent_ID || p.parent_id || p.raw_data?.Parent_ID || p.raw_data?.parent_id || p.raw_data?.parentId || '').toString().trim() || undefined;
-      const brand = (p.brand || p.Brand || p.raw_data?.brand || p.raw_data?.Brand || p.raw_data?.merek || p.raw_data?.Merek || '').toString().trim() || undefined;
       const override = localOverrides[p.id];
+      const rawParentId = (p.parentId || p.Parent_ID || p.parent_id || p.raw_data?.Parent_ID || p.raw_data?.parent_id || p.raw_data?.parentId || '').toString().trim() || undefined;
+      const parentId = override?.detached ? undefined : rawParentId;
+      const brand = (p.brand || p.Brand || p.raw_data?.brand || p.raw_data?.Brand || p.raw_data?.merek || p.raw_data?.Merek || '').toString().trim() || undefined;
       const overriddenName = override?.name !== undefined ? override.name : p.name;
       const overriddenPrice = override?.priceEcer !== undefined ? override.priceEcer : p.priceEcer;
       const overriddenExp = override?.expired_date !== undefined ? override.expired_date : p.expired_date;

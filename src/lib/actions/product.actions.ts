@@ -3757,11 +3757,13 @@ export async function detachVariantAction(variantId: string): Promise<{ success:
     if (fErr || !product) return { success: false, error: 'Produk tidak ditemukan' };
 
     const raw = (product.raw_data && typeof product.raw_data === 'object') ? product.raw_data : {};
-    const oldParentId = raw.Parent_ID;
+    const oldParentId = raw.Parent_ID || raw.parentId || raw.parent_id;
     const now = new Date().toISOString();
 
     const updatedRaw = { ...raw, updatedAt: now };
     delete updatedRaw.Parent_ID;
+    delete updatedRaw.parentId;
+    delete updatedRaw.parent_id;
 
     const { error: uErr } = await supabaseAdmin
       .from('products')
