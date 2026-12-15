@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/pos_models.dart';
 
 class PosApiException implements Exception {
@@ -13,7 +14,8 @@ class PosApiException implements Exception {
 
 class PosApiService {
   final String baseUrl;
-  final String token;
+  String token;
+  Future<bool>? _refreshInFlight;
 
   PosApiService({required this.baseUrl, required this.token});
 
@@ -23,6 +25,52 @@ class PosApiService {
         'Content-Type': 'application/json',
         if (token.isNotEmpty) 'Authorization': 'Bearer $token',
       };
+
+  Future<bool> _refreshAccessToken() async {
+    if (_refreshInFlight != null) return _refreshInFlight!;
+    final future = () async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final refreshToken = prefs.getString('refresh_token') ?? '';
+        if (refreshToken.isEmpty) return false;
+        final resp = await http
+            .put(
+              Uri.parse('$_cleanBase/api/pos/auth'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'refreshToken': refreshToken}),
+            )
+            .timeout(const Duration(seconds: 15));
+        if (resp.statusCode != 200) return false;
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final newToken = (data['token'] ?? '').toString();
+        final newRefresh = (data['refreshToken'] ?? refreshToken).toString();
+        if (data['ok'] != true || newToken.isEmpty) return false;
+        token = newToken;
+        await prefs.setString('auth_token', newToken);
+        if (newRefresh.isNotEmpty) {
+          await prefs.setString('refresh_token', newRefresh);
+        }
+        return true;
+      } catch (_) {
+        return false;
+      } finally {
+        _refreshInFlight = null;
+      }
+    }();
+    _refreshInFlight = future;
+    return future;
+  }
+
+  Future<http.Response> _authedRequest(Future<http.Response> Function() fn) async {
+    var resp = await fn();
+    if (resp.statusCode == 401) {
+      final refreshed = await _refreshAccessToken();
+      if (refreshed) {
+        resp = await fn();
+      }
+    }
+    return resp;
+  }
 
   static Future<Map<String, dynamic>> login({
     required String baseUrl,
@@ -47,9 +95,9 @@ class PosApiService {
 
   Future<({List<PosProduct> products, List<PosCategory> categories, List<PosWarehouse> warehouses, String syncedAt})>
       fetchCatalog() async {
-    final resp = await http
-        .get(Uri.parse('$_cleanBase/api/pos/products'), headers: _headers)
-        .timeout(const Duration(seconds: 25));
+    final resp = await _authedRequest(
+      () => http.get(Uri.parse('$_cleanBase/api/pos/products'), headers: _headers).timeout(const Duration(seconds: 25)),
+    );
 
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     if (resp.statusCode >= 400 || data['ok'] != true) {
@@ -75,13 +123,15 @@ class PosApiService {
   }
 
   Future<bool> submitOrder(Map<String, dynamic> payload) async {
-    final resp = await http
-        .post(
-          Uri.parse('$_cleanBase/api/pos/orders'),
-          headers: _headers,
-          body: jsonEncode(payload),
-        )
-        .timeout(const Duration(seconds: 15));
+    final resp = await _authedRequest(
+      () => http
+          .post(
+            Uri.parse('$_cleanBase/api/pos/orders'),
+            headers: _headers,
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 15)),
+    );
 
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     if (resp.statusCode >= 400 || data['ok'] != true) {
@@ -91,9 +141,9 @@ class PosApiService {
   }
 
   Future<List<Map<String, dynamic>>> fetchRecentOrders() async {
-    final resp = await http
-        .get(Uri.parse('$_cleanBase/api/pos/orders'), headers: _headers)
-        .timeout(const Duration(seconds: 15));
+    final resp = await _authedRequest(
+      () => http.get(Uri.parse('$_cleanBase/api/pos/orders'), headers: _headers).timeout(const Duration(seconds: 15)),
+    );
 
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     if (resp.statusCode >= 400 || data['ok'] != true) {
@@ -109,17 +159,19 @@ class PosApiService {
     required double amount,
     String description = 'Pembelian Kasir AtayaToko',
   }) async {
-    final resp = await http
-        .post(
-          Uri.parse('$_cleanBase/api/pos/qris'),
-          headers: _headers,
-          body: jsonEncode({
-            'referenceNo': referenceNo,
-            'amount': amount,
-            'description': description,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
+    final resp = await _authedRequest(
+      () => http
+          .post(
+            Uri.parse('$_cleanBase/api/pos/qris'),
+            headers: _headers,
+            body: jsonEncode({
+              'referenceNo': referenceNo,
+              'amount': amount,
+              'description': description,
+            }),
+          )
+          .timeout(const Duration(seconds: 15)),
+    );
 
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     if (resp.statusCode >= 400 || data['ok'] != true) {
@@ -129,12 +181,14 @@ class PosApiService {
   }
 
   Future<bool> checkQrisPaid(String referenceNo) async {
-    final resp = await http
-        .get(
-          Uri.parse('$_cleanBase/api/pos/qris?referenceNo=${Uri.encodeComponent(referenceNo)}'),
-          headers: _headers,
-        )
-        .timeout(const Duration(seconds: 12));
+    final resp = await _authedRequest(
+      () => http
+          .get(
+            Uri.parse('$_cleanBase/api/pos/qris?referenceNo=${Uri.encodeComponent(referenceNo)}'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 12)),
+    );
 
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     if (resp.statusCode >= 400 || data['ok'] != true) {
@@ -144,9 +198,9 @@ class PosApiService {
   }
 
   Future<List<PosSupplier>> fetchSuppliers() async {
-    final resp = await http
-        .get(Uri.parse('$_cleanBase/api/pos/suppliers'), headers: _headers)
-        .timeout(const Duration(seconds: 15));
+    final resp = await _authedRequest(
+      () => http.get(Uri.parse('$_cleanBase/api/pos/suppliers'), headers: _headers).timeout(const Duration(seconds: 15)),
+    );
 
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     if (resp.statusCode >= 400 || data['ok'] != true) {
@@ -161,9 +215,9 @@ class PosApiService {
     final query = (status != null && status.isNotEmpty && status != 'ALL')
         ? '?status=${Uri.encodeComponent(status)}'
         : '';
-    final resp = await http
-        .get(Uri.parse('$_cleanBase/api/pos/purchases$query'), headers: _headers)
-        .timeout(const Duration(seconds: 15));
+    final resp = await _authedRequest(
+      () => http.get(Uri.parse('$_cleanBase/api/pos/purchases$query'), headers: _headers).timeout(const Duration(seconds: 15)),
+    );
 
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     if (resp.statusCode >= 400 || data['ok'] != true) {
@@ -182,20 +236,22 @@ class PosApiService {
     String? notes,
     bool autoReceive = false,
   }) async {
-    final resp = await http
-        .post(
-          Uri.parse('$_cleanBase/api/pos/purchases'),
-          headers: _headers,
-          body: jsonEncode({
-            'supplierId': supplierId,
-            'warehouseId': warehouseId,
-            'paymentStatus': paymentStatus,
-            'notes': notes,
-            'autoReceive': autoReceive,
-            'items': items,
-          }),
-        )
-        .timeout(const Duration(seconds: 20));
+    final resp = await _authedRequest(
+      () => http
+          .post(
+            Uri.parse('$_cleanBase/api/pos/purchases'),
+            headers: _headers,
+            body: jsonEncode({
+              'supplierId': supplierId,
+              'warehouseId': warehouseId,
+              'paymentStatus': paymentStatus,
+              'notes': notes,
+              'autoReceive': autoReceive,
+              'items': items,
+            }),
+          )
+          .timeout(const Duration(seconds: 20)),
+    );
 
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     if (resp.statusCode >= 400 || data['ok'] != true) {
@@ -210,17 +266,19 @@ class PosApiService {
     String? expiryDate,
     List<Map<String, dynamic>>? receivedItems,
   }) async {
-    final resp = await http
-        .post(
-          Uri.parse('$_cleanBase/api/pos/purchases/${Uri.encodeComponent(poId)}/receive'),
-          headers: _headers,
-          body: jsonEncode({
-            'warehouseId': warehouseId,
-            if (expiryDate != null && expiryDate.isNotEmpty) 'expiryDate': expiryDate,
-            if (receivedItems != null) 'receivedItems': receivedItems,
-          }),
-        )
-        .timeout(const Duration(seconds: 20));
+    final resp = await _authedRequest(
+      () => http
+          .post(
+            Uri.parse('$_cleanBase/api/pos/purchases/${Uri.encodeComponent(poId)}/receive'),
+            headers: _headers,
+            body: jsonEncode({
+              'warehouseId': warehouseId,
+              if (expiryDate != null && expiryDate.isNotEmpty) 'expiryDate': expiryDate,
+              if (receivedItems != null) 'receivedItems': receivedItems,
+            }),
+          )
+          .timeout(const Duration(seconds: 20)),
+    );
 
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     if (resp.statusCode >= 400 || data['ok'] != true) {
@@ -234,17 +292,19 @@ class PosApiService {
     required String fileName,
     required String imageBase64,
   }) async {
-    final resp = await http
-        .post(
-          Uri.parse('$_cleanBase/api/pos/purchases/upload-proof'),
-          headers: _headers,
-          body: jsonEncode({
-            'poId': poId,
-            'fileName': fileName,
-            'imageBase64': imageBase64,
-          }),
-        )
-        .timeout(const Duration(seconds: 25));
+    final resp = await _authedRequest(
+      () => http
+          .post(
+            Uri.parse('$_cleanBase/api/pos/purchases/upload-proof'),
+            headers: _headers,
+            body: jsonEncode({
+              'poId': poId,
+              'fileName': fileName,
+              'imageBase64': imageBase64,
+            }),
+          )
+          .timeout(const Duration(seconds: 25)),
+    );
 
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     if (resp.statusCode >= 400 || data['ok'] != true) {
@@ -253,4 +313,3 @@ class PosApiService {
     return (data['proofUrl'] ?? '').toString();
   }
 }
-

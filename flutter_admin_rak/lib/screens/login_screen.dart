@@ -55,6 +55,9 @@ class _LoginScreenState extends State<LoginScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('rak_base_url', _urlCtrl.text.trim());
       await prefs.setString('rak_token', res.token);
+      if (res.refreshToken.isNotEmpty) {
+        await prefs.setString('rak_refresh_token', res.refreshToken);
+      }
       await prefs.setString('rak_email', res.email);
       await prefs.setString('rak_role', res.role);
       if (!mounted) return;

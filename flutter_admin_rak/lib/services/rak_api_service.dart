@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/rak_models.dart';
 
 class RakApiService {
@@ -7,6 +8,7 @@ class RakApiService {
 
   String baseUrl;
   String token;
+  Future<bool>? _refreshInFlight;
 
   String get _cleanBase => baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
 
@@ -15,7 +17,53 @@ class RakApiService {
         'Authorization': 'Bearer $token',
       };
 
-  static Future<({String token, String email, String role})> login({
+  Future<bool> _refreshAccessToken() async {
+    if (_refreshInFlight != null) return _refreshInFlight!;
+    final future = () async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final refreshToken = prefs.getString('rak_refresh_token') ?? '';
+        if (refreshToken.isEmpty) return false;
+        final res = await http
+            .put(
+              Uri.parse('$_cleanBase/api/pos/auth'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'refreshToken': refreshToken}),
+            )
+            .timeout(const Duration(seconds: 15));
+        if (res.statusCode != 200) return false;
+        final body = jsonDecode(res.body) as Map<String, dynamic>;
+        final newToken = (body['token'] ?? '').toString();
+        final newRefresh = (body['refreshToken'] ?? refreshToken).toString();
+        if (body['ok'] != true || newToken.isEmpty) return false;
+        token = newToken;
+        await prefs.setString('rak_token', newToken);
+        if (newRefresh.isNotEmpty) {
+          await prefs.setString('rak_refresh_token', newRefresh);
+        }
+        return true;
+      } catch (_) {
+        return false;
+      } finally {
+        _refreshInFlight = null;
+      }
+    }();
+    _refreshInFlight = future;
+    return future;
+  }
+
+  Future<http.Response> _authedRequest(Future<http.Response> Function() fn) async {
+    var resp = await fn();
+    if (resp.statusCode == 401) {
+      final ok = await _refreshAccessToken();
+      if (ok) {
+        resp = await fn();
+      }
+    }
+    return resp;
+  }
+
+  static Future<({String token, String refreshToken, String email, String role})> login({
     required String baseUrl,
     required String email,
     required String password,
@@ -33,15 +81,15 @@ class RakApiService {
     final user = (body['user'] as Map<String, dynamic>?) ?? {};
     return (
       token: (body['token'] ?? '').toString(),
+      refreshToken: (body['refreshToken'] ?? '').toString(),
       email: (user['email'] ?? email).toString(),
       role: (user['role'] ?? 'staff').toString().toLowerCase(),
     );
   }
 
   Future<({List<RakProduct> products, List<RakWarehouse> warehouses, List<String> categories})> fetchCatalog() async {
-    final res = await http.get(
-      Uri.parse('$_cleanBase/api/pos/products'),
-      headers: _headers,
+    final res = await _authedRequest(
+      () => http.get(Uri.parse('$_cleanBase/api/pos/products'), headers: _headers),
     );
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode != 200) {
@@ -72,21 +120,23 @@ class RakApiService {
     String location = '',
     String warehouseId = 'gudang-utama',
   }) async {
-    final res = await http.post(
-      Uri.parse('$_cleanBase/api/pos/products'),
-      headers: _headers,
-      body: jsonEncode({
-        'name': name.trim(),
-        'unit': unit.trim().toUpperCase(),
-        'category': category.trim(),
-        'barcode': barcode.trim(),
-        'sku': sku.trim(),
-        'price': price,
-        'costPrice': costPrice,
-        'initialStock': initialStock,
-        'location': location.trim(),
-        'warehouseId': warehouseId,
-      }),
+    final res = await _authedRequest(
+      () => http.post(
+        Uri.parse('$_cleanBase/api/pos/products'),
+        headers: _headers,
+        body: jsonEncode({
+          'name': name.trim(),
+          'unit': unit.trim().toUpperCase(),
+          'category': category.trim(),
+          'barcode': barcode.trim(),
+          'sku': sku.trim(),
+          'price': price,
+          'costPrice': costPrice,
+          'initialStock': initialStock,
+          'location': location.trim(),
+          'warehouseId': warehouseId,
+        }),
+      ),
     );
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode != 200 || body['ok'] != true) {
@@ -98,12 +148,14 @@ class RakApiService {
   Future<RakProduct?> lookupByBarcode(String barcode) async {
     final clean = barcode.trim();
     if (clean.isEmpty) return null;
-    final res = await http
-        .get(
-          Uri.parse('$_cleanBase/api/pos/products?barcode=${Uri.encodeComponent(clean)}'),
-          headers: _headers,
-        )
-        .timeout(const Duration(seconds: 8));
+    final res = await _authedRequest(
+      () => http
+          .get(
+            Uri.parse('$_cleanBase/api/pos/products?barcode=${Uri.encodeComponent(clean)}'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 8)),
+    );
     if (res.statusCode != 200) return null;
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final list = body['products'] as List<dynamic>? ?? [];
@@ -114,19 +166,21 @@ class RakApiService {
   Future<void> updateBarcode({
     required String productId,
     required String barcode,
-    required String target, // 'main' | 'unit'
+    required String target,
     String? unitCode,
     bool allowClear = false,
   }) async {
-    final res = await http.patch(
-      Uri.parse('$_cleanBase/api/pos/products/$productId/barcode'),
-      headers: _headers,
-      body: jsonEncode({
-        'barcode': barcode.trim(),
-        'target': target,
-        if (unitCode != null) 'unitCode': unitCode,
-        'allowClear': allowClear,
-      }),
+    final res = await _authedRequest(
+      () => http.patch(
+        Uri.parse('$_cleanBase/api/pos/products/$productId/barcode'),
+        headers: _headers,
+        body: jsonEncode({
+          'barcode': barcode.trim(),
+          'target': target,
+          if (unitCode != null) 'unitCode': unitCode,
+          'allowClear': allowClear,
+        }),
+      ),
     );
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode != 200 || body['ok'] != true) {
@@ -153,10 +207,12 @@ class RakApiService {
     if (minWholesale != null) payload['minWholesale'] = minWholesale;
     if (units != null) payload['units'] = units.map((u) => u.toJson()).toList();
 
-    final res = await http.patch(
-      Uri.parse('$_cleanBase/api/pos/products/$productId/pricing'),
-      headers: _headers,
-      body: jsonEncode(payload),
+    final res = await _authedRequest(
+      () => http.patch(
+        Uri.parse('$_cleanBase/api/pos/products/$productId/pricing'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ),
     );
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode != 200 || body['ok'] != true) {
@@ -165,9 +221,11 @@ class RakApiService {
   }
 
   Future<Map<String, DailyCheckStatus>> fetchDailyChecks(String warehouseId) async {
-    final res = await http.get(
-      Uri.parse('$_cleanBase/api/pos/inventory/daily-check?warehouseId=${Uri.encodeComponent(warehouseId)}'),
-      headers: _headers,
+    final res = await _authedRequest(
+      () => http.get(
+        Uri.parse('$_cleanBase/api/pos/inventory/daily-check?warehouseId=${Uri.encodeComponent(warehouseId)}'),
+        headers: _headers,
+      ),
     );
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode != 200) {
@@ -185,15 +243,17 @@ class RakApiService {
     required double physicalStock,
     String? notes,
   }) async {
-    final res = await http.post(
-      Uri.parse('$_cleanBase/api/pos/inventory/daily-check'),
-      headers: _headers,
-      body: jsonEncode({
-        'productId': productId,
-        'warehouseId': warehouseId,
-        'physicalStock': physicalStock,
-        if (notes != null && notes.isNotEmpty) 'notes': notes,
-      }),
+    final res = await _authedRequest(
+      () => http.post(
+        Uri.parse('$_cleanBase/api/pos/inventory/daily-check'),
+        headers: _headers,
+        body: jsonEncode({
+          'productId': productId,
+          'warehouseId': warehouseId,
+          'physicalStock': physicalStock,
+          if (notes != null && notes.isNotEmpty) 'notes': notes,
+        }),
+      ),
     );
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode != 200 || body['ok'] != true) {
@@ -211,4 +271,3 @@ class RakApiService {
     );
   }
 }
-

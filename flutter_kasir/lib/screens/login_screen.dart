@@ -54,6 +54,7 @@ class _LoginScreenState extends State<LoginScreen> {
         password: password,
       );
       final token = (res['token'] ?? '').toString();
+      final refreshToken = (res['refreshToken'] ?? '').toString();
       final user = Map<String, dynamic>.from(res['user'] as Map? ?? {});
       final userEmail = (user['email'] ?? email).toString();
       final userRole = (user['role'] ?? 'cashier').toString();
@@ -61,6 +62,9 @@ class _LoginScreenState extends State<LoginScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('server_url', url);
       await prefs.setString('auth_token', token);
+      if (refreshToken.isNotEmpty) {
+        await prefs.setString('refresh_token', refreshToken);
+      }
       await prefs.setString('user_email', userEmail);
       await prefs.setString('user_role', userRole);
 
